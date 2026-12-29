@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ASI schedule from scan</title>
+<style>
+:root{--ink:#14213d;--paper:#fff;--bg:#eef2f0;--rule:#b9c6c0;--green:#1d6b57;--red:#a62b1f}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--green);color:#fff;padding:16px 24px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+h1{font-size:20px;margin:0}main{max-width:1000px;margin:auto;padding:16px}
+label.btn{background:#fff;color:var(--green);padding:8px 16px;font-weight:600;cursor:pointer;border-radius:4px}
+input[type=file]{position:absolute;opacity:0;width:1px}label.btn:focus-within{outline:3px solid #ffcf4a}
+h2{font-size:17px;margin:24px 0 6px;border-bottom:2px solid var(--ink)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--paper)}
+th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-align:top}
+.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#msg{font-weight:600}.bad{color:var(--red)}
+</style></head><body>
+<header><h1>ASI schedule from scan</h1>
+<label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
+<main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><div id="out"></div></main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num=v=>typeof v==="number"?v.toLocaleString("en-IN",{maximumFractionDigits:2}):"";
+const table=(head,rows)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.join("")}</table></div>`;
+const tr=(...c)=>`<tr>${c.map(x=>typeof x==="number"?`<td class="n">${num(x)}</td>`:`<td>${esc(x)}</td>`).join("")}</tr>`;
+const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
+function show(r){
+ say(`${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
+ const blocks={};r.items.forEach(i=>(blocks[i.code[0]]??=[]).push(i));
+ let h=Object.keys(blocks).sort().map(b=>`<h2>Block ${b}</h2>`+table(["Item","Name","Value","Previous year","Read from"],
+   blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source)))).join("");
+ if(!r.items.length)h="<p>No schedule items were matched. Check the rows below, or try a clearer scan.</p>";
+ if(r.unmatched.length)h+="<h2>Rows to map by hand</h2>"+table(["Row in scan","Reason"],r.unmatched.map(g=>tr(g.item,g.why)));
+ if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));
+ const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
+ h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
+ h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
+ $("out").innerHTML=h;
+}
+async function poll(){
+ try{const s=await (await fetch("/status")).json();
+  if(s.state==="running"){say(`Scanning ${s.file}. The first scan can take several minutes.`);setTimeout(poll,3000)}
+  else if(s.state==="error")say("Scan failed: "+s.error,true);
+  else if(s.state==="done")show(s.result);
+ }catch(e){say("Cannot reach the server. Check the terminal, then refresh.",true)}
+}
+$("file").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;$("out").innerHTML="";say("Uploading "+f.name);
+ try{const res=await fetch("/scan?name="+encodeURIComponent(f.name),{method:"POST",body:f});
+  if(!res.ok)return say((await res.json()).error,true);poll();
+ }catch(err){say("Upload failed. Check that the server is running.",true)}
+ e.target.value="";
+};
+poll();
+</script></body></html>

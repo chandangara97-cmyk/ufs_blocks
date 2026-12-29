@@ -13,7 +13,7 @@ BLOCKCHK = json.load(open("data/blockChecks.json"))
 
 def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None):
     if refine:
-        path = refine_pdf(path, reorder=reorder)
+        path = refine_pdf(path, reorder=reorder) if path.lower().endswith(".pdf") else path
     pages = scan_pages(path)
     ext = extract(pages)
     match = make_matcher(BLOCKCHK, "data/synonyms.json")

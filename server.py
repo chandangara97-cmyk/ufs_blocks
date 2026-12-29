@@ -1,59 +1,72 @@
-import json, os
+"""Upload a scan, read it with the scanner, show the result. No typed-in figures."""
+import json, os, threading, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pipeline import run
-from refine import refine_pdf
-from asi.scrutiny import scrutiny
-from asi.audit import audit
-from asi.derive_pl import derive_pl, reconcile_to_book
-from asi.units import agritech, varpar, modulus
 
-ENTRIES  = json.load(open("data/entries.json"))
-BLOCKCHK = json.load(open("data/blockChecks.json"))
-UNITS = {name: mod.build(ENTRIES, BLOCKCHK)
-         for name, mod in (("agritech", agritech), ("varpar", varpar), ("modulus", modulus))
-         if hasattr(mod, "build")}   # varpar.py has no figures yet
+PORT, LAST = 8766, "data/results/last.json"
+job = {"state": "idle"}
+lock = threading.Lock()
+
+def work(path, name):
+    try:
+        from pipeline import run, ENTRIES
+        try:
+            r, note = run(path), ""
+        except (ImportError, ValueError, OSError) as e:   # clean-up failed: scan the original
+            r, note = run(path, refine=False), f"Page clean-up skipped: {e}"
+        V, filled, gaps = r["V"], r["fill"]["filled"], r["fill"]["gaps"]
+        items = [{"code": c, "name": ENTRIES.get(c.split("_close")[0], {}).get("name", ""),
+                  "value": v["value"], "source": v["source"]}
+                 for c, v in filled.items() if not c.endswith(("_open", "_close"))]
+        for i in items:
+            i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
+        unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
+        job.update(state="done", result={
+            "file": name, "pages": r["pages"], "note": note, "items": items,
+            "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
+            "scrutiny": r["scrutiny"], "pl": r["derived"]})
+        os.makedirs("data/results", exist_ok=True)
+        with open(LAST, "w") as f: json.dump(job["result"], f, default=str)
+    except Exception as e:
+        traceback.print_exc()
+        job.update(state="error", error=str(e))
 
 class H(BaseHTTPRequestHandler):
-    def _json(self, obj):
-        b = json.dumps(obj, default=str).encode()
-        self.send_response(200); self.send_header("Content-Type","application/json")
-        self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b)
+    def send(self, body, kind="application/json", code=200):
+        if not isinstance(body, bytes): body = json.dumps(body, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
 
     def do_GET(self):
-        p = self.path.split("/")
-        if len(p) < 3 or p[1] != "api": return self.send_error(404)
-        kind = p[2]; unit = p[3] if len(p) > 3 else None
+        p = self.path.split("?")[0]
+        if p == "/":
+            with open("index.html", "rb") as f: return self.send(f.read(), "text/html; charset=utf-8")
+        if p == "/status":
+            if job["state"] == "idle" and os.path.exists(LAST):
+                with open(LAST) as f: return self.send({"state": "done", "result": json.load(f)})
+            return self.send(job)
+        self.send({"error": "not found"}, code=404)
 
-        if kind == "scan" and unit:
-            path = os.path.join("data","samples",unit+".pdf")
-            if not os.path.exists(path): return self.send_error(404,"sample not found")
-            res = run(path, unit=unit)
-            return self._json({"unit":res["unit"],"pages":res["pages"],
-                               "filled":len(res["fill"]["filled"]),
-                               "gaps":res["fill"]["gaps"],
-                               "wrong":res["audit"]["wrong"],
-                               "scrutiny":res["scrutiny"],
-                               "derived_pl":res["derived"]})
-
-        if kind == "refine" and unit:
-            src = os.path.join("data","samples",unit+".pdf")
-            if not os.path.exists(src): return self.send_error(404)
-            return self._json({"unit":unit,"refined":refine_pdf(src)})
-
-        if kind in ("schedule","scrutiny","audit","pl","pl-reconcile","roundtrip") and unit:
-            u = UNITS.get(unit)
-            if not u: return self.send_error(404)
-            if kind == "schedule":     return self._json(u["V"])
-            if kind == "scrutiny":     return self._json(scrutiny(u["V"]))
-            if kind == "audit":        return self._json(audit(unit,u["V"],u["pl"],
-                                                               BLOCKCHK,u["bs_checks"],u["flags"]))
-            if kind == "pl":           return self._json(derive_pl(u["V"]))
-            if kind == "pl-reconcile": return self._json(reconcile_to_book(
-                                           derive_pl(u["V"]),u["pl_book"],unit,u.get("scale",1)))
-            if kind == "roundtrip":    return self._json(run(
-                                           os.path.join("data","samples",unit+".pdf"),
-                                           unit=unit, book_pl=u["pl_book"]))
-        self.send_error(404)
+    def do_POST(self):
+        if not self.path.startswith("/scan"): return self.send({"error": "not found"}, code=404)
+        size = int(self.headers.get("Content-Length", 0))
+        from urllib.parse import urlparse, parse_qs
+        name = os.path.basename(parse_qs(urlparse(self.path).query).get("name", ["scan.pdf"])[0])
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") or not 0 < size <= 50_000_000:
+            return self.send({"error": "Choose a PDF or image under 50 MB."}, code=400)
+        with lock:
+            if job["state"] == "running":
+                return self.send({"error": "A scan is already running."}, code=409)
+            job.clear(); job.update(state="running", file=name)
+        os.makedirs("data/samples", exist_ok=True)
+        path = "data/samples/upload" + ext
+        with open(path, "wb") as f: f.write(self.rfile.read(size))
+        threading.Thread(target=work, args=(path, name), daemon=True).start()
+        self.send(job)
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 8766), H).serve_forever()
+    print(f"ASI Portal running on port {PORT}")
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
