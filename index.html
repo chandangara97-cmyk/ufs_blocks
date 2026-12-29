@@ -11,11 +11,14 @@ h2{font-size:17px;margin:24px 0 6px;border-bottom:2px solid var(--ink)}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--paper)}
 th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-align:top}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#msg{font-weight:600}#unit,#saved,#dl{font:inherit;padding:8px;border-radius:4px;border:1px solid var(--rule)}.bad{color:var(--red)}
+#msg{font-weight:600}#unit,#saved{font:inherit;padding:8px;border-radius:4px;border:1px solid var(--rule)}.bad{color:var(--red)}
+#xl,#pdf,#dl{font:inherit;font-weight:600;padding:8px 16px;margin-right:8px;border:1px solid var(--green);border-radius:4px;background:var(--green);color:#fff;cursor:pointer}
+@media print{header,button,#bar,summary,details{display:none}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
 <input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -23,6 +26,22 @@ const num=v=>typeof v==="number"?v.toLocaleString("en-IN",{maximumFractionDigits
 const table=(head,rows)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.join("")}</table></div>`;
 const tr=(...c)=>`<tr>${c.map(x=>typeof x==="number"?`<td class="n">${num(x)}</td>`:`<td>${esc(x)}</td>`).join("")}</tr>`;
 const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
+const fileName=r=>(r.unit||r.file||"result").replace(/[\\/:*?"<>|]/g,"_");
+function excel(r){
+ if(!window.XLSX)return say("Excel library did not load. Check the internet connection and refresh.",true);
+ const wb=XLSX.utils.book_new();
+ const add=(name,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
+ add("Schedule",[["Item","Name","Value","Previous year","Read from"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source])]);
+ add("Map by hand",[["Row in scan","Reason"],...r.unmatched.map(g=>[g.item,g.why])]);
+ add("Checks",[["Item","Problem"],...r.problems.map(g=>[g.item,g.why])]);
+ add("Profit and loss",[["Line","Amount"],...Object.entries(r.pl)]);
+ add("Scrutiny",[["Item","Value"],...Object.entries(r.scrutiny).map(([k,v])=>[k,v&&typeof v==="object"?JSON.stringify(v):v])]);
+ XLSX.writeFile(wb,fileName(r)+".xlsx");
+}
+function pdf(r){
+ const old=document.title;document.title=fileName(r);
+ addEventListener("afterprint",()=>document.title=old,{once:true});print();
+}
 function show(r){
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const blocks={};r.items.forEach(i=>(blocks[i.code[0]]??=[]).push(i));
@@ -35,8 +54,9 @@ function show(r){
  const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
  h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
  h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
- $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2><button id="dl">Download result</button>`:"")+h;
- if(r.unit)$("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=r.unit+".json";a.click()};
+ $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<button id="xl">Download Excel</button><button id="pdf">Save as PDF</button> <button id="dl">Download result</button>'+h;
+ $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);
+ $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=fileName(r)+".json";a.click()};
 }
 async function units(){
  try{const list=await (await fetch("/units")).json();
