@@ -15,7 +15,7 @@ th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-alig
 </style></head><body>
 <header><h1>ASI schedule from scan</h1>
 <input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units"></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
-<main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><div id="out"></div></main>
+<main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -48,10 +48,15 @@ $("saved").onchange=async()=>{const n=$("saved").value;if(!n)return;
 };
 async function poll(){
  try{const s=await (await fetch("/status")).json();
-  if(s.state==="running"){say(`Scanning ${s.file}. The first scan can take several minutes.`);setTimeout(poll,3000)}
+  const g=s.progress||{},run=s.state==="running";$("bar").hidden=!run;
+  if(run){
+   if(!g.total){$("bar").removeAttribute("value");say(`${s.file}: uploaded, preparing pages…`)}
+   else{$("bar").max=g.total;$("bar").value=g.done;
+    say(g.done<g.total?`${s.file}: ${g.done} of ${g.total} pages done · page ${g.done+1} in progress · ${g.total-g.done-1} remaining`:`${s.file}: all ${g.total} pages scanned, filling the items…`)}
+   setTimeout(poll,2000)}
   else if(s.state==="error")say("Scan failed: "+s.error,true);
   else if(s.state==="done"){show(s.result);units()}
- }catch(e){say("Cannot reach the server. Check the terminal, then refresh.",true)}
+ }catch(e){$("bar").hidden=true;say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
 $("file").onchange=async e=>{
  const f=e.target.files[0];if(!f)return;const unit=$("unit").value.trim();
