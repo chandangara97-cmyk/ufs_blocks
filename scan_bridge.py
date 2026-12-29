@@ -16,13 +16,17 @@ def pages(path):
         out = mineru_scan.scan(path)
         PROGRESS.update(done=len(out), total=len(out))
         return out
-    import pypdfium2
+    import pypdfium2, textlayer
+    text = textlayer.read(path)
     pdf = pypdfium2.PdfDocument(str(path))
     total, out = len(pdf), []
     PROGRESS.update(done=0, total=total)
     try:
         with tempfile.TemporaryDirectory() as folder:
             for i in range(total):
+                if text[i] is not None:
+                    out.append(text[i]); PROGRESS["done"] = i + 1
+                    continue
                 one = pypdfium2.PdfDocument.new()
                 one.import_pages(pdf, [i])
                 name = os.path.join(folder, f"page{i + 1}.pdf")

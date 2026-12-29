@@ -27,11 +27,17 @@ th{border-bottom:2px solid var(--ink)}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
 @media(max-width:600px){.tabs button{flex:1;padding:10px 6px;font-size:16px}.view{padding:4px 8px 16px}}
-@media print{header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
+#pop{width:min(900px,94vw);max-height:88vh;padding:0;border:0;border-top:6px solid var(--green);background:var(--paper);color:var(--ink)}
+#pop[open]{display:flex;flex-direction:column}#pop::backdrop{background:#172a4699}
+#pop>div{padding:10px 16px}#popbody{overflow:auto}#pop h2{margin:0}
+#pop button{margin-right:8px;cursor:pointer;border:1px solid var(--green);background:var(--green);color:#fff}
+@media print{#pop,header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
 <input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
+<dialog id="pop" aria-labelledby="poptitle"><div><h2 id="poptitle"></h2></div><div id="popbody"></div>
+<div><button id="popclose">Close</button><button id="popmap">Show what needs attention</button></div></dialog>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -79,7 +85,17 @@ function ledger(items,groups,prevYear){
   return `<section><h2>${title}</h2>`+table(head,body)+"</section>";
  }).join("");
 }
-let view="bs";
+let view="bs",fresh=false;   // fresh: an accounts scan was started from this page
+function popup(r){
+ $("poptitle").textContent=`${r.unit||r.file}: ${r.items.length} figures picked`;
+ const warn=r.problems.filter(p=>p.item==="P&L").map(p=>`<p class="bad">${esc(p.why)}</p>`).join("");
+ const left=r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)).length;
+ $("popbody").innerHTML=warn+`<p>${left} rows still need to be mapped by hand.</p>`+
+  table(["Item","Name","Amount (₹)","Read from"],r.items.map(i=>tr(i.code,i.name,i.value,i.source)));
+ $("pop").showModal();$("popbody").scrollTop=0;
+}
+$("popclose").onclick=()=>$("pop").close();
+$("popmap").onclick=()=>{$("pop").close();pick("todo")};
 function pick(v){view=v;
  document.querySelectorAll(".view").forEach(e=>e.hidden=e.id!=="v-"+v);
  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v));
@@ -135,7 +151,7 @@ function show(r){
  h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
  pl+=h;
  const tab=(v,label)=>`<button role="tab" data-v="${v}">${label}</button>`;
- $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button></div>'
+ $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button><button id="seen">Show picked data</button></div>'
   +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
   +'<input id="find" type="search" placeholder="Search item or name" aria-label="Search entries">'
   +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
@@ -144,6 +160,7 @@ function show(r){
   document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));
   document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q)};
  wireRows(r);pick(view);
+ $("seen").onclick=()=>popup(r);
  $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);
  $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=fileName(r)+".json";a.click()};
 }
@@ -165,7 +182,7 @@ async function poll(){
     say(g.done<g.total?`${s.file}: ${g.done} of ${g.total} pages done · page ${g.done+1} in progress · ${g.total-g.done-1} remaining`:`${s.file}: all ${g.total} pages scanned, filling the items…`)}
    setTimeout(poll,2000)}
   else if(s.state==="error")say("Scan failed: "+s.error,true);
-  else if(s.state==="done"){show(s.result);units()}
+  else if(s.state==="done"){show(s.result);units();if(fresh){fresh=false;popup(s.result)}}
  }catch(e){$("bar").hidden=true;say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
 const upload=kind=>async e=>{
@@ -173,7 +190,7 @@ const upload=kind=>async e=>{
  if(!unit){e.target.value="";return say("Enter the unit name first, then choose the file.",true)}
  if([...$("saved").options].some(o=>o.text===unit)&&!confirm(kind?"Update HR data for "+unit+"? Accounts figures stay.":"Update the saved result for "+unit+"? Matching entries stay; changed and new ones are loaded.")){e.target.value="";return}$("out").innerHTML="";say("Uploading "+f.name);
  try{const res=await fetch("/scan?kind="+kind+"&name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
-  if(!res.ok)return say((await res.json()).error,true);poll();
+  if(!res.ok)return say((await res.json()).error,true);fresh=kind!=="hr";poll();
  }catch(err){say("Upload failed. Check that the server is running.",true)}
  e.target.value="";
 };

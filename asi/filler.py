@@ -15,9 +15,13 @@ def _place(rows, gap, warn):
     in_expense = {id(r) for i, r in enumerate(order) if sum(f_line[max(0, i-6):i+7]) >= 3}
     for r in rows:
         expense = id(r) in in_expense
-        if name(r) == "fuel":
+        if re.match(r"security\s*(-|deposit)", name(r)):   # a deposit is an asset, not an expense
+            r["destination"] = None
+        elif name(r) == "fuel":
             r["destination"] = "H_20"
             warn("H_20", "'Fuel' taken as other fuel: split into H_17 to H_20 if the unit gives details")
+        elif re.fullmatch(r"electricity( expenses?| charges)?", name(r)) and expense:
+            r["destination"] = "H_16"
         elif re.fullmatch(r"packing materials?", name(r)) and expense:
             r["destination"] = "H_14"
         elif re.fullmatch(r"rebate (&|and) discount", name(r)) and expense:
@@ -33,7 +37,7 @@ def _place(rows, gap, warn):
         warn("H_11", "total material consumed: split into H_1 to H_10 and imports (Block I) by hand")
     # sales: no product details in accounts, so one total
     if not any(dest(r).startswith("J_") for r in rows):
-        sales = [r for r in rows if name(r).startswith("revenue from operations")]
+        sales = [r for r in rows if name(r).startswith("revenue from operations") or name(r) in ("sale", "sales")]
         if sales:
             best = next((r for r in sales if r.get("face")), sales[0])
             best["destination"] = "J_1"
@@ -82,7 +86,7 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
                 rows = [x for x in rows if x is not r]
                 warn(code, f"'{r['particulars']}' equals the other lines, counted once")
                 break
-    added = {}
+    added, read = {}, {}
     for r in rows:
         code, amt = r.get("destination"), big(r.get("amount"))
         if not code or amt is None:
@@ -97,7 +101,8 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
             targets = {f"{code}_G": amt}
         for c, v in targets.items():
             added[c] = added.get(c, 0) + v
-            put(c, added[c], r["particulars"])
+            read.setdefault(c, []).append(r["particulars"])
+            put(c, added[c], ", ".join(read[c]))
     for code, r in RULES.items():
         if r.get("source")=="pl_map" and code not in V:
             V[code] = sum(big(x["amount"]) or 0 for x in pl_rows if x.get("key")==r["key"])

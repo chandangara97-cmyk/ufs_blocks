@@ -17,7 +17,7 @@ def _cells_from_html(html):
     return out
 
 # statement faces (balance sheet, P&L) carry the totals; schedules and notes break them up
-_FACE = re.compile(r"\bbalance sheet as (?:at|on)\b|^\s*statement of profit (?:and|&) loss", re.I)
+_FACE = re.compile(r"\bbalance sheet as (?:at|on)\b|^\s*balance sheet\s*$|^\s*statement of profit (?:and|&) loss", re.I)
 _NOTFACE = re.compile(r"^\s*(?:sch(?:edules?|\.)\s*\d|schedules annexed|notes? (?:to|on)\b|cash flow statement)", re.I)
 
 def _blocks(page):
@@ -103,6 +103,7 @@ def extract(pages):
     pl_rows, bs, notes, raw = [], {}, {}, []
     skipped, cash_flow, face, meta = 0, False, False, {}
     texts = []
+    capital = False
     for pn, pg in enumerate(pages or []):
         bl = pg if isinstance(pg, list) else [pg]
         ptxt = " ".join(str(b.get("text") or " ".join(map(str, b.get("cells") or [])))
@@ -123,9 +124,15 @@ def extract(pages):
             if _NOTFACE.search(joined): face = False
             elif _FACE.search(joined): face = True
             tag = {"face": face, "seq": len(raw)}   # reading order
+            # partners' salary and interest are shown again on the P&L: skip the capital schedule
+            if re.match(r"\s*sch\w*[\s.:\-]*\d", joined, re.I):
+                capital = bool(re.search(r"partner.{0,3}s?.{0,3}capital", joined, re.I))
+            elif re.search(r"balance sheet|profit and loss", joined, re.I): capital = False
+            if capital: skipped += 1; continue
             code = _code_in(cells)
             cells = _split_row(cells) if cells else None
             if not cells: continue
+            cells[0] = re.sub(r"^less\s*:\s*(?=depreciation)", "", cells[0], flags=re.I)
             label, low = cells[0], cells[0].lower()
             # cash flow rows repeat or restate other statements: never add them
             if "cash flow statement" in low: cash_flow = True

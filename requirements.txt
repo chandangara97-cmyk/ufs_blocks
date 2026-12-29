@@ -8,3 +8,4 @@ opencv-python-headless
 numpy
 img2pdf
 pytest
+pdfplumber
