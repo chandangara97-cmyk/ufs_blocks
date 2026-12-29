@@ -2,6 +2,7 @@
 import json, os, re, threading, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import scan_bridge
+import manual
 
 # "standard" loads a vision model that needs more memory than a small Codespace has
 os.environ.setdefault("MINERU_TIER", "basic")
@@ -45,7 +46,10 @@ def work(path, name, unit):
         if os.path.isfile(saved):
             from merge import merge
             with open(saved) as f: old = json.load(f)
-            result = merge(old, result)
+            placed = old.get("manual", {})
+            result = merge(manual.strip(old), result)
+            result["manual"] = placed
+            result = manual.apply(result)
         with open(saved, "w") as f: json.dump(result, f, default=str)
         with open(LAST, "w") as f: json.dump(result, f, default=str)
         job.update(state="done", result=result)
@@ -90,6 +94,7 @@ class H(BaseHTTPRequestHandler):
             if job["state"] == "idle" and os.path.exists(LAST):
                 with open(LAST) as f: return self.send({"state": "done", "result": json.load(f)})
             return self.send(dict(job, progress=scan_bridge.PROGRESS))
+        if p == "/codes": return self.send(manual.codes())
         if p == "/units":
             names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
             return self.send(names)
@@ -101,7 +106,29 @@ class H(BaseHTTPRequestHandler):
                 with open(file, "rb") as f: return self.send(f.read())
         self.send({"error": "not found"}, code=404)
 
+    def do_map(self):
+        """Save one hand-mapped row for a unit."""
+        from urllib.parse import urlparse, parse_qs
+        unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
+        saved = os.path.join(UNITS, unit + ".json")
+        size = int(self.headers.get("Content-Length", 0))
+        if not unit or not os.path.isfile(saved) or not 0 < size <= 10_000:
+            return self.send({"error": "Saved unit not found."}, code=400)
+        try:
+            body = json.loads(self.rfile.read(size))
+            with lock:
+                if job["state"] == "running": return self.send({"error": "Wait for the scan to finish."}, code=409)
+                with open(saved) as f: result = json.load(f)
+                result = manual.assign(result, str(body["row"]), str(body.get("code", "")), body.get("value") or 0)
+                for path in (saved, LAST):
+                    with open(path, "w") as f: json.dump(result, f, default=str)
+                if job.get("result"): job["result"] = result
+        except (ValueError, KeyError, TypeError) as e:
+            return self.send({"error": str(e)}, code=400)
+        self.send(result)
+
     def do_POST(self):
+        if self.path.startswith("/map?"): return self.do_map()
         if not self.path.startswith("/scan"): return self.send({"error": "not found"}, code=404)
         size = int(self.headers.get("Content-Length", 0))
         from urllib.parse import urlparse, parse_qs

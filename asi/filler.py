@@ -58,7 +58,7 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
          asset_register=None, hr=None, products=None, imports=None, meta=None):
     out = {"unit": unit, "filled": {}, "gaps": [], "warnings": [], "errors": []}
     def put(c, v, src): V[c]=v; out["filled"][c]={"value":v,"source":src}
-    def gap(c, why): out["gaps"].append({"item":c,"why":why})
+    def gap(c, why, **extra): out["gaps"].append({"item":c,"why":why, **extra})
     def warn(c, why, sev="warn"):
         out["errors" if sev=="error" else "warnings"].append({"item":c,"why":why})
 
@@ -86,7 +86,7 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
     for r in rows:
         code, amt = r.get("destination"), big(r.get("amount"))
         if not code or amt is None:
-            gap(r["particulars"], "no item matched - map manually"); continue
+            gap(r["particulars"], "no item matched - map manually", amount=amt, previous=big(r.get("prev"))); continue
         if code.startswith("C_") and code != "C_13_dep":
             gap(r["particulars"], f"{code}: fixed asset columns need the asset schedule"); continue
         targets = {code: amt}

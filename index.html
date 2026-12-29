@@ -21,7 +21,7 @@ label.btn:focus-within,button:focus-visible,input:focus-visible,summary:focus-vi
 .view{background:var(--paper);padding:4px 18px 20px;border-left:3px solid var(--red)}
 #find{width:100%;max-width:340px;margin-top:14px}
 h2{font:700 20px "Zilla Slab",Georgia,serif;margin:24px 0 6px}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
+.map input{width:13ch}.map select{max-width:230px}.map button{cursor:pointer;border:1px solid var(--green);background:var(--green);color:#fff}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
 th,td{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:left;vertical-align:top}
 th{border-bottom:2px solid var(--ink)}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -84,13 +84,48 @@ function pick(v){view=v;
  document.querySelectorAll(".view").forEach(e=>e.hidden=e.id!=="v-"+v);
  document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v));
 }
+let codes={};
+fetch("/codes").then(x=>x.json()).then(c=>codes=c).catch(()=>{});
+const FIN=/income|expense|charge|fee|rent|rebate|discount|claim|subsid|fuel|freight|commission|repair|fdr|deposit|advance|loan|salar|wage|bonus|interest|tax|insurance|power|electric|store|packing|material|sale|revenue|import|export|stock|receivable|payable|liabilit|cash|bank|storage|welfare|consumable/i;
+const MEMO=/^(add|less)\b|opening|closing|balance$|as at|for the year|net change|related parties|from others|capital(ised| work)|property, plant|investments|amount (required|of expenditure)|foreign exchange|statutory liabilities|current maturities|changes in inventories|addition/i;
+function checkRows(r){
+ const placed=r.manual||{},rows=new Map;
+ r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)).forEach(g=>rows.set(g.item,g.amount));
+ Object.entries(placed).forEach(([k,m])=>rows.set(k,m.value));
+ if(!rows.size)return "";
+ const blocks=[...new Set(Object.keys(codes).map(c=>c[0]))].sort();
+ return "<h2>Rows to map by hand</h2><p>Check the amount, choose the block and item, then save. Saved amounts are added to that item.</p>"+
+  table(["Row in scan","Amount (₹)","Block","Item no.",""],[...rows].map(([name,amt])=>{const m=placed[name],b=m?m.code[0]:"";
+   return `<tr class="map" data-row="${esc(name)}" data-code="${esc(m?.code)}"><td>${esc(name)}</td><td><input class="amt" type="number" step="any" aria-label="Amount" value="${esc(amt)}"></td>`+
+   `<td><select class="blk" aria-label="Block"><option value="">Block</option>${blocks.map(x=>`<option${x===b?" selected":""}>${x}</option>`).join("")}</select></td>`+
+   `<td><select class="itm" aria-label="Item"></select></td><td><button class="save">${m?"Update":"Save"}</button>${m?' <button class="drop">Remove</button>':""}</td></tr>`}));
+}
+function wireRows(r){
+ document.querySelectorAll("tr.map").forEach(t=>{
+  const q=s=>t.querySelector(s);
+  const fill=()=>{const b=q(".blk").value;
+   q(".itm").innerHTML='<option value="">Item</option>'+Object.entries(codes).filter(([c])=>b&&c[0]===b).map(([c,n])=>`<option value="${c}"${c===t.dataset.code?" selected":""}>${c} ${esc(n)}</option>`).join("")};
+  q(".blk").onchange=fill;fill();
+  const send=async code=>{
+   if(!r.unit)return say("This result has no unit name. Upload again with a unit name.",true);
+   const value=q(".amt").value;
+   if(code!==""&&value==="")return say("Enter the amount first.",true);
+   try{const res=await fetch("/map?unit="+encodeURIComponent(r.unit),{method:"POST",body:JSON.stringify({row:t.dataset.row,code,value:Number(value)})});
+    const data=await res.json();if(!res.ok)return say(data.error,true);
+    show(data);say(code?`Saved ${t.dataset.row} under ${code}.`:`Removed ${t.dataset.row}.`);
+   }catch(e){say("Could not save. Check that the server is running.",true)}
+  };
+  q(".save").onclick=()=>q(".itm").value?send(q(".itm").value):say("Choose a block and item number.",true);
+  if(q(".drop"))q(".drop").onclick=()=>send("");
+ });
+}
 function show(r){
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const isBS=i=>/^[CD]_/.test(i.code)&&i.code!=="C_13_dep";
  let bs=ledger(r.items.filter(isBS),BS,true)||"<p>No balance sheet entries yet. Upload a scan that includes the balance sheet.</p>";
  let pl=ledger(r.items.filter(i=>!isBS(i)),PL,false)||"<p>No profit and loss entries yet. Upload a scan that includes the P&amp;L.</p>";
  let h="";
- if(r.unmatched.length)h+="<h2>Rows to map by hand</h2>"+table(["Row in scan","Reason"],r.unmatched.map(g=>tr(g.item,g.why)));
+ const maps=checkRows(r);h+=maps;
  if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));
  const todo=h;h="";
  if(r.hr){h+="<h2>Block E from HR data</h2>"+table(hrHead,hrRows(r.hr).map(x=>tr(...x.map(v=>v??""))));
@@ -101,14 +136,14 @@ function show(r){
  pl+=h;
  const tab=(v,label)=>`<button role="tab" data-v="${v}">${label}</button>`;
  $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button></div>'
-  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("todo",`Needs attention (${r.unmatched.length+r.problems.length})`)}</div>`
+  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("todo",`Needs attention (${r.unmatched.filter(g=>FIN.test(g.item)&&!MEMO.test(g.item)&&!(r.manual||{})[g.item]).length+r.problems.length})`)}</div>`
   +'<input id="find" type="search" placeholder="Search item or name" aria-label="Search entries">'
   +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
  document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>pick(b.dataset.v));
  $("find").oninput=e=>{const q=e.target.value.toLowerCase();
   document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));
   document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q)};
- pick(view);
+ wireRows(r);pick(view);
  $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);
  $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=fileName(r)+".json";a.click()};
 }
