@@ -35,7 +35,7 @@ def _split_row(cells):
             tail.insert(0, parts.pop())
         cells = [" ".join(parts)] + tail
     for i, c in enumerate(cells):
-        name = re.sub(r'^\s*(?:\([a-z0-9]{1,4}\)|[a-z0-9]{1,4}[).])\s*', '', c, flags=re.I)
+        name = re.sub(r'^\s*(?:(?:\([a-z0-9]{1,4}\)|[a-z0-9]{1,4}[).])\s*)+', '', c, flags=re.I)
         name = re.sub(r'^\s*(?:[IVX]{1,5}|\d{1,2})\.?\s+', '', name).strip(" :-")
         if re.search(r'[^\W\d_]{3}', name) and not re.fullmatch(r'[IVXivx]+', name):
             return [name] + cells[i+1:]
@@ -91,4 +91,15 @@ def extract(pages):
                                 "prev": prev, "key": None, "destination": None})
             elif amt is not None and (is_bs or any(w in low for w in BS_WORDS)):
                 bs[label] = (amt, prev)
-    return {"pl_rows": pl_rows, "bs": bs, "notes": notes, "raw_cells": raw}
+            elif amt is not None:      # no keyword: still show it for matching
+                pl_rows.append({"particulars": label, "amount": amt,
+                                "prev": prev, "key": None, "destination": None})
+    text = " ".join(raw).lower()
+    unit = next((f for p, f in ((r"in (?:lakh|lac)s?\b", 100000), (r"in crores?\b", 10000000),
+                 (r"in thousands?\b", 1000)) if re.search(p, text)), 1)
+    if unit != 1:
+        up = lambda x: None if x is None else round(x * unit, 2)
+        for r in pl_rows:
+            r["amount"], r["prev"] = up(r["amount"]), up(r["prev"])
+        bs = {k: (up(a), up(b)) for k, (a, b) in bs.items()}
+    return {"unit_factor": unit, "pl_rows": pl_rows, "bs": bs, "notes": notes, "raw_cells": raw}

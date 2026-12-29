@@ -51,7 +51,9 @@
   "balance in current account",
   "petty cash",
   "imprest cash",
-  "balance with state bank of india"
+  "balance with state bank of india",
+  "balance with banks in current accounts",
+  "cash balance in hand including imprest"
  ],
  "D_9": [
   "trade receivables",
@@ -80,7 +82,9 @@
   "gst electronic credit reversal",
   "tax collected at source tds",
   "loans and advances imprest",
-  "Other current assets"
+  "Other current assets",
+  "short term loans and advances",
+  "other advances"
  ],
  "D_12": [
   "trade payables",
@@ -90,7 +94,9 @@
   "payable to suppliers",
   "due to msme",
   "creditors for material",
-  "msme"
+  "msme",
+  "total outstanding dues of creditors other than micro enterprises and small enterprises",
+  "total outstanding dues of micro enterprises and small enterprises"
  ],
  "D_13": [
   "cc limit",
@@ -101,7 +107,8 @@
   "bank od",
   "packing credit",
   "short term borrowings",
-  "loans repayable on demand from banks"
+  "loans repayable on demand from banks",
+  "working capital loans from bank"
  ],
  "D_14": [
   "expenses payable",
@@ -125,7 +132,11 @@
   "professional charges payable",
   "water and electricity payable",
   "job work exp payable",
-  "imprest payable"
+  "imprest payable",
+  "short term provisions",
+  "provision for income tax",
+  "employee benefits",
+  "current maturities of long-term debt"
  ],
  "D_17": [
   "term loan",
@@ -136,7 +147,9 @@
   "loan from directors",
   "debentures",
   "machinery loan",
-  "due to directors"
+  "due to directors",
+  "term loan from bank",
+  "from directors"
  ],
  "E_11": [
   "staff bonus",
@@ -160,7 +173,8 @@
   "medical reimbursement",
   "safety shoes",
   "workers accommodation",
-  "staff insurance"
+  "staff insurance",
+  "employee welfare"
  ],
  "F_1": [
   "job work charges",
@@ -173,7 +187,8 @@
   "building maintenance",
   "repair of factory building",
   "civil maintenance",
-  "Building repair"
+  "Building repair",
+  "repair & maint. - building"
  ],
  "F_2ii": [
   "machinery repair",
@@ -186,7 +201,10 @@
   "general repair",
   "repairs and maintenance",
   "vehicle running and maintenance expenses",
-  "Machinery repair & maintenance"
+  "Machinery repair & maintenance",
+  "repair & maintenance - plant",
+  "repair & maint. - vehicle",
+  "repair & maintenance - others"
  ],
  "F_3": [
   "audit fee",
@@ -250,26 +268,37 @@
   "Trade mark fees",
   "Accommodation & conference expenses",
   "Website domain expenses",
-  "Hotel expenses"
+  "Hotel expenses",
+  "courier expenses",
+  "computer & software expenses",
+  "lab expenses",
+  "marketing expenses",
+  "guest house expenses",
+  "festival expenses",
+  "fire safety expenses",
+  "environment protection expenses"
  ],
  "F_5": [
   "insurance premium",
   "insurance expenses",
   "fire insurance",
-  "stock insurance"
+  "stock insurance",
+  "insurance charges"
  ],
  "F_6": [
   "machine hire charges",
   "plant hire charges",
   "equipment rental",
-  "vehicle hire charges"
+  "vehicle hire charges",
+  "machine rent"
  ],
  "F_8": [
   "factory rent",
   "office rent",
   "godown rent",
   "shop rent",
-  "warehouse rent"
+  "warehouse rent",
+  "rent"
  ],
  "F_9": [
   "lease rent for land",
@@ -284,7 +313,8 @@
   "interest to bank",
   "Interest paid to bank",
   "Interest on Poonawala Fincorp",
-  "Interest on Bajaj Finance"
+  "Interest on Bajaj Finance",
+  "interest expenses"
  ],
  "F_12": [
   "freight inward",
@@ -328,7 +358,9 @@
   "interest on fdr",
   "interest on fixed deposit",
   "interest on security deposit",
-  "bank interest received"
+  "bank interest received",
+  "interest received - fdr",
+  "interest others"
  ],
  "G_12": [
   "subsidy received",
@@ -342,5 +374,9 @@
  "F_15": [
   "Freight export",
   "Shipping clearance charges"
+ ],
+ "H_21": [
+  "consumable store",
+  "consumable stores"
  ]
 }

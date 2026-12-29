@@ -1,3 +1,4 @@
+import re
 from .engine import big
 from .blocks import build_from_pl, build_totals
 from .rules import RULES
@@ -15,6 +16,20 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
     rows = list(pl_rows or []) + [
         {"particulars": k, "amount": v[0], "prev": v[1], "destination": annexure_vi(k)}
         for k, v in (bs or {}).items()]
+    skip = re.compile(r"^(?:(?:sub|grand)[ -]?total|total(?! outstanding))|ratio$|turnover$|"
+                      r"earnings? per share|equity shares|return on", re.I)
+    rows = [r for r in rows if not skip.search(r["particulars"].strip())]
+    by_code = {}
+    for r in rows:
+        if r.get("destination") and big(r.get("amount")):
+            by_code.setdefault(r["destination"], []).append(r)
+    for code, group in by_code.items():
+        for r in sorted(group, key=lambda x: -abs(big(x["amount"]))):
+            rest = sum(big(x["amount"]) for x in group if x is not r)
+            if len(group) > 1 and abs(big(r["amount"]) - rest) <= 1000:
+                rows = [x for x in rows if x is not r]
+                warn(code, f"'{r['particulars']}' equals the other lines, counted once")
+                break
     added = {}
     for r in rows:
         code, amt = r.get("destination"), big(r.get("amount"))
