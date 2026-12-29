@@ -1,0 +1,4 @@
+__pycache__/
+data/samples/
+*_refined.pdf
+*.map.json

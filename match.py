@@ -1,0 +1,28 @@
+import json
+from asi.annexure_vi import build as build_av, norm
+
+def make_matcher(blockchecks, synonyms_path=None):
+    av = build_av(blockchecks)
+    syn = json.load(open(synonyms_path)) if synonyms_path else {}
+    def match(label):
+        n = norm(label)
+        if n in av:
+            return {"item": av[n], "via": "annexure_vi"}
+        for code, labels in syn.items():
+            if code.startswith("_"): continue
+            for l in labels:
+                if norm(l) == n:
+                    return {"item": code, "via": "synonyms"}
+        best, best_s = None, 0.0
+        for k, v in av.items():
+            s = _overlap(n, k)
+            if s > best_s: best, best_s = v, s
+        if best and best_s >= 0.75:
+            return {"item": best, "via": f"fuzzy({best_s:.2f})"}
+        return None
+    return match
+
+def _overlap(a, b):
+    sa, sb = set(a.split()), set(b.split())
+    if not sa or not sb: return 0.0
+    return len(sa & sb) / max(len(sa), len(sb))
