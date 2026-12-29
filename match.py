@@ -1,6 +1,11 @@
 import json
 from asi.annexure_vi import build as build_av, norm
 
+def _key(s):
+    """Ignore plurals: 'Finance Costs' is the same caption as 'Finance Cost'."""
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+                    for w in norm(s).split())
+
 def make_matcher(blockchecks, synonyms_path=None):
     av = build_av(blockchecks)
     syn = json.load(open(synonyms_path)) if synonyms_path else {}
@@ -11,8 +16,11 @@ def make_matcher(blockchecks, synonyms_path=None):
         for code, labels in syn.items():
             if code.startswith("_"): continue
             for l in labels:
-                if norm(l) == n:
+                if _key(l) == _key(label):
                     return {"item": code, "via": "synonyms"}
+        for k, v in av.items():
+            if _key(k) == _key(label):
+                return {"item": v, "via": "annexure_vi"}
         best, best_s = None, 0.0
         for k, v in av.items():
             s = _overlap(n, k)

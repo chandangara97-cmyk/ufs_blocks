@@ -5,7 +5,7 @@ Shapes (same as test_scanner_adapter.py):
   {'type':'table','page_idx':n,'table_body':'<table>…'}
   {'cells':[...]}
 """
-import re
+import re, unicodedata
 _NUM = re.compile(r'^(?:-?[\d,]+(?:\.\d+)?|\([\d,]+(?:\.\d+)?\))$')
 
 def _cells_from_html(html):
@@ -25,9 +25,26 @@ def _to_rows(page):
         elif isinstance(b, list):
             yield b
 
+def _split_row(cells):
+    """Return [name, value cells...]. The name is the first cell holding real words,
+    so serial numbers and blank first columns are skipped."""
+    cells = [unicodedata.normalize("NFKC", str(c)).strip() for c in cells]
+    if len(cells) == 1:     # text line: peel trailing amounts off the end
+        parts, tail = cells[0].split(), []
+        while parts and (_NUM.match(parts[-1]) or parts[-1] in ("-", "\u2013")):
+            tail.insert(0, parts.pop())
+        cells = [" ".join(parts)] + tail
+    for i, c in enumerate(cells):
+        name = re.sub(r'^\s*(?:\([a-z0-9]{1,4}\)|[a-z0-9]{1,4}[).])\s*', '', c, flags=re.I)
+        name = re.sub(r'^\s*(?:[IVX]{1,5}|\d{1,2})\.?\s+', '', name).strip(" :-")
+        if re.search(r'[^\W\d_]{3}', name) and not re.fullmatch(r'[IVXivx]+', name):
+            return [name] + cells[i+1:]
+    return None
+
 def _amounts(cells):
     """(current year, previous year). Indian statements print current year first."""
     found = [str(c).strip().replace(" ", "") for c in (cells or [])[1:]]
+    found = ["0" if x in ("-", "\u2013") else x for x in found]
     found = [s for s in found if _NUM.match(s)]
     if len(found) > 1 and re.fullmatch(r"\d{1,2}", found[0]):   # note number
         found = found[1:]
@@ -62,10 +79,11 @@ def extract(pages):
         for row in _to_rows(pg):
             cells = [str(c).strip() for c in row]
             raw.extend(cells)
+            code = _code_in(cells)
+            cells = _split_row(cells) if cells else None
             if not cells: continue
             label, low = cells[0], cells[0].lower()
             amt, prev = _amounts(cells)
-            code = _code_in(cells)
             if code and amt is not None:
                 notes[code] = amt
             elif amt is not None and not is_bs and (is_pl or any(w in low for w in PL_WORDS)):
