@@ -122,7 +122,7 @@ def extract(pages):
             joined = " ".join(c for c in cells if c)
             if _NOTFACE.search(joined): face = False
             elif _FACE.search(joined): face = True
-            tag = {"face": face, "table": (pn, table)}
+            tag = {"face": face, "seq": len(raw)}   # reading order
             code = _code_in(cells)
             cells = _split_row(cells) if cells else None
             if not cells: continue

@@ -8,18 +8,20 @@ def _place(rows, gap, warn):
     rows = [dict(r) for r in rows]
     dest = lambda r: r.get("destination") or ""
     name = lambda r: r["particulars"].strip().lower()
-    # a table with several Block F lines is an expense schedule: no stock or income there
-    hits = {}
+    # expense schedule = several Block F lines close by. Read by position, because the
+    # scanner may return one table, several tables or separate lines.
+    order = sorted((r for r in rows if "seq" in r), key=lambda r: r["seq"])
+    f_line = [dest(r).startswith("F_") and dest(r) != "F_10" for r in order]
+    in_expense = {id(r) for i, r in enumerate(order) if sum(f_line[max(0, i-6):i+7]) >= 3}
     for r in rows:
-        if r.get("table") and r["table"][1] is not None and dest(r).startswith("F_"):
-            hits[r["table"]] = hits.get(r["table"], 0) + 1
-    for r in rows:
-        expense = hits.get(r.get("table"), 0) >= 3
-        if re.fullmatch(r"packing materials?", name(r)) and expense:
-            r["destination"] = "H_14"
-        elif name(r) == "fuel" and expense:
+        expense = id(r) in in_expense
+        if name(r) == "fuel":
             r["destination"] = "H_20"
             warn("H_20", "'Fuel' taken as other fuel: split into H_17 to H_20 if the unit gives details")
+        elif re.fullmatch(r"packing materials?", name(r)) and expense:
+            r["destination"] = "H_14"
+        elif re.fullmatch(r"rebate (&|and) discount", name(r)) and expense:
+            r["destination"] = None
         elif expense and dest(r).startswith(("D_", "G_")):
             r["destination"] = None
     # materials consumed: one total only, the statement face first
@@ -101,6 +103,12 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
             V[code] = sum(big(x["amount"]) or 0 for x in pl_rows if x.get("key")==r["key"])
         if r.get("source")=="bs" and code not in V:
             gap(code, f"no BS caption matched ({r.get('guideline')})")
+    # ex-factory value of production = sales + change in finished stock
+    if "J_1_G" in out["filled"]:
+        sales = out["filled"]["J_1_G"]
+        change = V.get("D_6_close", 0) - V.get("D_6_open", V.get("D_6_close", 0))
+        put("J_1_M", sales["value"] + change, sales["source"] + " + finished stock change")
+        warn("J_1", "ex-factory value (col. M) is an estimate: check against production records")
     build_totals(V)
 
     if V.get("D_16") is not None:

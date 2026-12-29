@@ -76,8 +76,20 @@ Rebate & Discount|551.44|560.23
 Freight|434.03|698.97""")],
 ]
 
-def run():
-    e = extract(PAGES)
+def as_lines(pages):
+    """The same rows as separate blocks, as some scans return them."""
+    out = []
+    for page in pages:
+        blocks = []
+        for b in page:
+            if b["type"] == "text": blocks.append(b); continue
+            for row in b["table_body"][len("<table><tr><td>"):-len("</td></tr></table>")].split("</td></tr><tr><td>"):
+                blocks.append({"cells": row.split("</td><td>")})
+        out.append(blocks)
+    return out
+
+def run(pages=PAGES):
+    e = extract(pages)
     d = json.load(open("data/base.json", encoding="utf-8"))
     m = make_matcher(json.load(open("data/blockChecks.json", encoding="utf-8")), "data/synonyms.json", d["synonyms"])
     place = base.placer(d)
@@ -103,6 +115,12 @@ class Modulus(unittest.TestCase):
         for code, want in lakh.items():
             self.assertEqual(V[code], round(want * 100000), code)
         self.assertFalse(V.get("G_2"))
+
+    def test_separate_lines(self):
+        V, _ = run(as_lines(PAGES))
+        self.assertEqual((V["D_1"], V["H_14"], V["H_20"]), (965133000, 16265000, 70341000))
+        self.assertFalse(V.get("G_2"))
+        self.assertEqual(V["J_1_M"], 4585490000)
 
     def test_stock_fall_is_an_expense(self):
         self.assertEqual(derive_pl({"D_6_open": 10, "D_6_close": 4})["chg_inventory"], 6)
