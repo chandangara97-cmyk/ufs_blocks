@@ -36,13 +36,39 @@ def work(path, name, unit):
         unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
         n = r["extracted"].get("skipped", 0)
         if n: note = f"{note} {n} heading, total, cash flow and non-ASI rows skipped.".strip()
-        job.update(state="done", result={
+        result = {
             "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
             "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
-            "scrutiny": r["scrutiny"], "pl": r["derived"]})
+            "scrutiny": r["scrutiny"], "pl": r["derived"]}
         os.makedirs(UNITS, exist_ok=True)
-        with open(os.path.join(UNITS, unit + ".json"), "w") as f: json.dump(job["result"], f, default=str)
-        with open(LAST, "w") as f: json.dump(job["result"], f, default=str)
+        saved = os.path.join(UNITS, unit + ".json")
+        if os.path.isfile(saved):
+            from merge import merge
+            with open(saved) as f: old = json.load(f)
+            result = merge(old, result)
+        with open(saved, "w") as f: json.dump(result, f, default=str)
+        with open(LAST, "w") as f: json.dump(result, f, default=str)
+        job.update(state="done", result=result)
+    except Exception as e:
+        traceback.print_exc()
+        job.update(state="error", error=str(e))
+
+def work_hr(path, name, unit):
+    """HR upload: only the unit's HR part changes; accounts figures stay as saved."""
+    try:
+        import hr
+        saved = os.path.join(UNITS, unit + ".json")
+        old = {}
+        if os.path.isfile(saved):
+            with open(saved) as f: old = json.load(f)
+        data = hr.update(old.get("hr"), hr.parse(hr.grid(path)))
+        result = {"unit": unit, "pages": 0, "items": [], "unmatched": [], "problems": [],
+                  "pl": {}, "scrutiny": {}, **old, "file": name, "note": "HR data loaded."}
+        result["hr"] = hr.compare(data, result["items"])
+        os.makedirs(UNITS, exist_ok=True)
+        with open(saved, "w") as f: json.dump(result, f, default=str)
+        with open(LAST, "w") as f: json.dump(result, f, default=str)
+        job.update(state="done", result=result)
     except Exception as e:
         traceback.print_exc()
         job.update(state="error", error=str(e))
@@ -83,17 +109,19 @@ class H(BaseHTTPRequestHandler):
         unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
         if not unit: return self.send({"error": "Enter the unit name first."}, code=400)
         ext = os.path.splitext(name)[1].lower()
-        if ext not in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") or not 0 < size <= 50_000_000:
-            return self.send({"error": "Choose a PDF or image under 50 MB."}, code=400)
+        is_hr = parse_qs(urlparse(self.path).query).get("kind", [""])[0] == "hr"
+        allowed = (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") + ((".xls", ".xlsx") if is_hr else ())
+        if ext not in allowed or not 0 < size <= 50_000_000:
+            return self.send({"error": "Choose a PDF or image (or Excel for HR) under 50 MB."}, code=400)
         with lock:
             if job["state"] == "running":
                 return self.send({"error": "A scan is already running."}, code=409)
             job.clear(); job.update(state="running", file=name)
             scan_bridge.PROGRESS.update(done=0, total=0)
         os.makedirs("data/samples", exist_ok=True)
-        path = "data/samples/upload" + ext
+        path = "data/samples/" + ("hr" if is_hr else "upload") + ext
         with open(path, "wb") as f: f.write(self.rfile.read(size))
-        threading.Thread(target=work, args=(path, name, unit), daemon=True).start()
+        threading.Thread(target=work_hr if is_hr else work, args=(path, name, unit), daemon=True).start()
         self.send(job)
 
 if __name__ == "__main__":

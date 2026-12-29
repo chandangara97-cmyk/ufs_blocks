@@ -16,7 +16,7 @@ th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-alig
 @media print{header,button,#bar,summary,details{display:none}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
-<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
+<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -27,15 +27,19 @@ const table=(head,rows)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${h}
 const tr=(...c)=>`<tr>${c.map(x=>typeof x==="number"?`<td class="n">${num(x)}</td>`:`<td>${esc(x)}</td>`).join("")}</tr>`;
 const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
 const fileName=r=>(r.unit||r.file||"result").replace(/[\\/:*?"<>|]/g,"_");
+const upd=i=>i.status?i.status+(i.was?" (was: "+i.was+")":""):"";
+const hrHead=["Item","Name","Man-days manufacturing","Man-days non-manufacturing","Man-days paid","Wages","Update"];
+const hrRows=h=>h.rows.map(x=>[...x,h.status?.[x[0]]||""]);
 function excel(r){
  if(!window.XLSX)return say("Excel library did not load. Check the internet connection and refresh.",true);
  const wb=XLSX.utils.book_new();
  const add=(name,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
- add("Schedule",[["Item","Name","Value","Previous year","Read from"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source])]);
+ add("Schedule",[["Item","Name","Value","Previous year","Read from","Update"],...r.items.map(i=>[i.code,i.name,i.value,i.previous,i.source,upd(i)])]);
  add("Map by hand",[["Row in scan","Reason"],...r.unmatched.map(g=>[g.item,g.why])]);
  add("Checks",[["Item","Problem"],...r.problems.map(g=>[g.item,g.why])]);
  add("Profit and loss",[["Line","Amount"],...Object.entries(r.pl)]);
  add("Scrutiny",[["Item","Value"],...Object.entries(r.scrutiny).map(([k,v])=>[k,v&&typeof v==="object"?JSON.stringify(v):v])]);
+ if(r.hr){add("Block E (HR)",[hrHead,...hrRows(r.hr)]);add("HR checks",[["Item","Problem"],...r.hr.checks.map(g=>[g.item,g.why])])}
  XLSX.writeFile(wb,fileName(r)+".xlsx");
 }
 function pdf(r){
@@ -45,12 +49,14 @@ function pdf(r){
 function show(r){
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const blocks={};r.items.forEach(i=>(blocks[i.code[0]]??=[]).push(i));
- let h=Object.keys(blocks).sort().map(b=>`<h2>Block ${b}</h2>`+table(["Item","Name","Value","Previous year","Read from"],
-   blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source).replace(/^<tr><td>[^<]*<\/td><td>[^<]*/,m=>m+
+ let h=Object.keys(blocks).sort().map(b=>`<h2>Block ${b}</h2>`+table(["Item","Name","Value","Previous year","Read from","Update"],
+   blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source,upd(i)).replace(/^<tr><td>[^<]*<\/td><td>[^<]*/,m=>m+
      (i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""))))).join("");
  if(!r.items.length)h="<p>No schedule items were matched. Check the rows below, or try a clearer scan.</p>";
  if(r.unmatched.length)h+="<h2>Rows to map by hand</h2>"+table(["Row in scan","Reason"],r.unmatched.map(g=>tr(g.item,g.why)));
  if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));
+ if(r.hr){h+="<h2>Block E from HR data</h2>"+table(hrHead,hrRows(r.hr).map(x=>tr(...x.map(v=>v??""))));
+  if(r.hr.checks.length)h+="<h2>HR checks to review</h2>"+table(["Item","Problem"],r.hr.checks.map(g=>tr(g.item,g.why)))}
  const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
  h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
  h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
@@ -79,15 +85,16 @@ async function poll(){
   else if(s.state==="done"){show(s.result);units()}
  }catch(e){$("bar").hidden=true;say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
-$("file").onchange=async e=>{
+const upload=kind=>async e=>{
  const f=e.target.files[0];if(!f)return;const unit=$("unit").value.trim();
  if(!unit){e.target.value="";return say("Enter the unit name first, then choose the file.",true)}
- if([...$("saved").options].some(o=>o.text===unit)&&!confirm("Replace the saved result for "+unit+"?")){e.target.value="";return}$("out").innerHTML="";say("Uploading "+f.name);
- try{const res=await fetch("/scan?name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
+ if([...$("saved").options].some(o=>o.text===unit)&&!confirm(kind?"Update HR data for "+unit+"? Accounts figures stay.":"Update the saved result for "+unit+"? Matching entries stay; changed and new ones are loaded.")){e.target.value="";return}$("out").innerHTML="";say("Uploading "+f.name);
+ try{const res=await fetch("/scan?kind="+kind+"&name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
   if(!res.ok)return say((await res.json()).error,true);poll();
  }catch(err){say("Upload failed. Check that the server is running.",true)}
  e.target.value="";
 };
+$("file").onchange=upload("");$("hrfile").onchange=upload("hr");
 let taps=0,last=0;
 $("title").onclick=()=>{const t=Date.now();taps=t-last<600?taps+1:1;last=t;
  if(taps===3){taps=0;const s=$("saved");s.hidden=!s.hidden;if(!s.hidden){s.value="";units()}}};
