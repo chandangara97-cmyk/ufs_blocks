@@ -4,7 +4,7 @@
 :root{--ink:#14213d;--paper:#fff;--bg:#eef2f0;--rule:#b9c6c0;--green:#1d6b57;--red:#a62b1f}
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 header{background:var(--green);color:#fff;padding:16px 24px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
-h1{font-size:20px;margin:0}main{max-width:1000px;margin:auto;padding:16px}
+h1{font-size:20px;margin:0;user-select:none;touch-action:manipulation}main{max-width:1000px;margin:auto;padding:16px}
 label.btn{background:#fff;color:var(--green);padding:8px 16px;font-weight:600;cursor:pointer;border-radius:4px}
 input[type=file]{position:absolute;opacity:0;width:1px}label.btn:focus-within{outline:3px solid #ffcf4a}
 h2{font-size:17px;margin:24px 0 6px;border-bottom:2px solid var(--ink)}
@@ -13,8 +13,8 @@ th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-alig
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #msg{font-weight:600}#unit,#saved,#dl{font:inherit;padding:8px;border-radius:4px;border:1px solid var(--rule)}.bad{color:var(--red)}
 </style></head><body>
-<header><h1>ASI schedule from scan</h1>
-<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units"></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
+<header><h1 id="title">ASI schedule from scan</h1>
+<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><progress id="bar" style="width:100%" hidden></progress><div id="out"></div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -44,7 +44,7 @@ async function units(){
 }
 $("saved").onchange=async()=>{const n=$("saved").value;if(!n)return;
  const res=await fetch("/unit?name="+encodeURIComponent(n));if(!res.ok)return say("Could not open "+n,true);
- $("unit").value=n;show(await res.json());
+ $("unit").value=n;show(await res.json());$("saved").hidden=true;
 };
 async function poll(){
  try{const s=await (await fetch("/status")).json();
@@ -67,5 +67,8 @@ $("file").onchange=async e=>{
  }catch(err){say("Upload failed. Check that the server is running.",true)}
  e.target.value="";
 };
+let taps=0,last=0;
+$("title").onclick=()=>{const t=Date.now();taps=t-last<600?taps+1:1;last=t;
+ if(taps===3){taps=0;const s=$("saved");s.hidden=!s.hidden;if(!s.hidden){s.value="";units()}}};
 units();poll();
 </script></body></html>
