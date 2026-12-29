@@ -35,7 +35,7 @@ def run(path, unit=None, book_pl=None, scale=1, refine=True, reorder=None):
     def bs_code(label):
         return (match(label) or {}).get("item")
     f = fill(unit or os.path.basename(path), V, ENTRIES, bs_code,
-             ext["pl_rows"], ext["bs"], notes=ext["notes"])
+             ext["pl_rows"], ext["bs"], notes=ext["notes"], meta=ext["meta"])
     a = audit(unit or "", V, ext["pl_rows"], BLOCKCHK, [], [])
     s = scrutiny(V)
     d = derive_pl(V)

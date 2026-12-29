@@ -9,7 +9,7 @@ def derive_pl(V):
     cost_materials = (g("H_23") + g("I_7")
                       - (g("H_11_open")+g("H_21_open")
                          - g("H_11_close")-g("H_21_close")))
-    chg_inventory = (g("D_6_close")-g("D_6_open")) + (g("D_5_close")-g("D_5_open"))
+    chg_inventory = (g("D_6_open")-g("D_6_close")) + (g("D_5_open")-g("D_5_close"))
     employee_benefits = g("E_10")+g("E_11")+g("E_12")+g("E_13")
     finance_cost = g("F_10")
     depreciation = g("C_13_dep")

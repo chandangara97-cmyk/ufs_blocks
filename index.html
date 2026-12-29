@@ -1,19 +1,33 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ASI schedule from scan</title>
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@600;700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#14213d;--paper:#fff;--bg:#eef2f0;--rule:#b9c6c0;--green:#1d6b57;--red:#a62b1f}
-*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{background:var(--green);color:#fff;padding:16px 24px;display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
-h1{font-size:20px;margin:0;user-select:none;touch-action:manipulation}main{max-width:1000px;margin:auto;padding:16px}
-label.btn{background:#fff;color:var(--green);padding:8px 16px;font-weight:600;cursor:pointer;border-radius:4px}
-input[type=file]{position:absolute;opacity:0;width:1px}label.btn:focus-within{outline:3px solid #ffcf4a}
-h2{font-size:17px;margin:24px 0 6px;border-bottom:2px solid var(--ink)}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--paper)}
-th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-align:top}
+:root{--ink:#172a46;--paper:#fffdf8;--bg:#e4ebe4;--rule:#a9c0b2;--green:#215b49;--red:#b3362b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.55 "IBM Plex Sans","Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--ink);color:#fff;padding:18px max(16px,calc(50% - 520px));display:flex;gap:10px;flex-wrap:wrap;align-items:center;border-bottom:6px double var(--rule)}
+h1{font:700 26px "Zilla Slab",Georgia,serif;margin:0 auto 0 0;user-select:none;touch-action:manipulation}
+main{max-width:1072px;margin:auto;padding:16px}
+input,select,button,label.btn{font:inherit;padding:9px 14px;border-radius:3px}
+#unit,#saved,#find{border:1px solid var(--rule);background:#fff;color:var(--ink)}
+label.btn{background:var(--paper);color:var(--ink);font-weight:600;cursor:pointer}
+input[type=file]{position:absolute;opacity:0;width:1px}
+label.btn:focus-within,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #e0a400}
+#msg{font-weight:600}.bad{color:var(--red)}
+.actions button{border:1px solid var(--green);background:transparent;color:var(--green);cursor:pointer;margin:0 6px 6px 0;font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;border-bottom:3px solid var(--green)}
+.tabs button{border:1px solid var(--rule);border-bottom:0;background:#d3ded5;color:var(--ink);cursor:pointer;font:700 19px "Zilla Slab",Georgia,serif;padding:12px 22px;border-radius:10px 10px 0 0}
+.tabs button[aria-selected=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.view{background:var(--paper);padding:4px 18px 20px;border-left:3px solid var(--red)}
+#find{width:100%;max-width:340px;margin-top:14px}
+h2{font:700 20px "Zilla Slab",Georgia,serif;margin:24px 0 6px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{border-bottom:1px solid var(--rule);padding:7px 8px;text-align:left;vertical-align:top}
+th{border-bottom:2px solid var(--ink)}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#msg{font-weight:600}#unit,#saved{font:inherit;padding:8px;border-radius:4px;border:1px solid var(--rule)}.bad{color:var(--red)}
-#xl,#pdf,#dl{font:inherit;font-weight:600;padding:8px 16px;margin-right:8px;border:1px solid var(--green);border-radius:4px;background:var(--green);color:#fff;cursor:pointer}
-@media print{header,button,#bar,summary,details{display:none}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
+tr.total td{font-weight:600;border-bottom:4px double var(--ink)}
+@media(max-width:600px){.tabs button{flex:1;padding:10px 6px;font-size:16px}.view{padding:4px 8px 16px}}
+@media print{header,button,#bar,#find,summary,details,.tabs,.actions{display:none!important}.view{display:block!important;border:0;padding:0}body{background:#fff;font-size:11px}main{max-width:none;padding:0}.scroll{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}}
 </style></head><body>
 <header><h1 id="title">ASI schedule from scan</h1>
 <input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units" hidden></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label><label class="btn">Upload HR data<input id="hrfile" type="file" accept=".xls,.xlsx,.pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
@@ -46,21 +60,55 @@ function pdf(r){
  const old=document.title;document.title=fileName(r);
  addEventListener("afterprint",()=>document.title=old,{once:true});print();
 }
+const code=(i,re)=>re.test(i.code);
+const BS=[["Fixed assets",i=>code(i,/^C_/)&&i.code!=="C_13_dep"],["Stock",i=>code(i,/^D_[1-7]$/)],
+ ["Cash, debtors and other current assets",i=>code(i,/^D_(8|9|10)$/)],["Current liabilities",i=>code(i,/^D_1[234]$/)],
+ ["Loans",i=>code(i,/^D_17$/)],["Other balance sheet items",i=>code(i,/^D_/)]];
+const PL=[["Sales",i=>code(i,/^J_/)],["Other income",i=>code(i,/^G_/)],["Materials and inputs",i=>code(i,/^[HI]_/)],
+ ["Employees",i=>code(i,/^E_/)],["Interest and land rent",i=>code(i,/^F_(9|10)$/)],["Depreciation",i=>i.code==="C_13_dep"],
+ ["Other expenses",i=>code(i,/^F_/)],["Other items",()=>true]];
+function ledger(items,groups,prevYear){
+ const left=new Set(items);
+ return groups.map(([title,match])=>{
+  const rows=[...left].filter(match);if(!rows.length)return "";
+  rows.forEach(i=>left.delete(i));
+  const sum=k=>rows.filter(i=>!i.code.startsWith("J_")||i.code.endsWith("_G")).reduce((t,i)=>t+(Number(i[k])||0),0);
+  const head=["Item","Name","This year",...(prevYear?["Previous year"]:[]),"Read from","Update"];
+  const body=rows.map(i=>`<tr class="entry"><td>${esc(i.code)}</td><td>${esc(i.name)}${i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""}</td><td class="n">${num(i.value)}</td>${prevYear?`<td class="n">${num(i.previous)}</td>`:""}<td>${esc(i.source)}</td><td>${esc(upd(i))}</td></tr>`);
+  body.push(`<tr class="total"><td></td><td>Total</td><td class="n">${num(sum("value"))}</td>${prevYear?`<td class="n">${num(sum("previous"))}</td>`:""}<td></td><td></td></tr>`);
+  return `<section><h2>${title}</h2>`+table(head,body)+"</section>";
+ }).join("");
+}
+let view="bs";
+function pick(v){view=v;
+ document.querySelectorAll(".view").forEach(e=>e.hidden=e.id!=="v-"+v);
+ document.querySelectorAll(".tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v));
+}
 function show(r){
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
- const blocks={};r.items.forEach(i=>(blocks[i.code[0]]??=[]).push(i));
- let h=Object.keys(blocks).sort().map(b=>`<h2>Block ${b}</h2>`+table(["Item","Name","Value","Previous year","Read from","Update"],
-   blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source,upd(i)).replace(/^<tr><td>[^<]*<\/td><td>[^<]*/,m=>m+
-     (i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""))))).join("");
- if(!r.items.length)h="<p>No schedule items were matched. Check the rows below, or try a clearer scan.</p>";
+ const isBS=i=>/^[CD]_/.test(i.code)&&i.code!=="C_13_dep";
+ let bs=ledger(r.items.filter(isBS),BS,true)||"<p>No balance sheet entries yet. Upload a scan that includes the balance sheet.</p>";
+ let pl=ledger(r.items.filter(i=>!isBS(i)),PL,false)||"<p>No profit and loss entries yet. Upload a scan that includes the P&amp;L.</p>";
+ let h="";
  if(r.unmatched.length)h+="<h2>Rows to map by hand</h2>"+table(["Row in scan","Reason"],r.unmatched.map(g=>tr(g.item,g.why)));
  if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));
+ const todo=h;h="";
  if(r.hr){h+="<h2>Block E from HR data</h2>"+table(hrHead,hrRows(r.hr).map(x=>tr(...x.map(v=>v??""))));
   if(r.hr.checks.length)h+="<h2>HR checks to review</h2>"+table(["Item","Problem"],r.hr.checks.map(g=>tr(g.item,g.why)))}
  const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
  h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
  h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
- $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<button id="xl">Download Excel</button><button id="pdf">Save as PDF</button> <button id="dl">Download result</button>'+h;
+ pl+=h;
+ const tab=(v,label)=>`<button role="tab" data-v="${v}">${label}</button>`;
+ $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2>`:"")+'<div class="actions"><button id="xl">Download Excel</button><button id="pdf">Save as PDF</button><button id="dl">Download result</button></div>'
+  +`<div class="tabs" role="tablist">${tab("bs","Balance Sheet")}${tab("pl","Profit &amp; Loss")}${tab("todo",`Needs attention (${r.unmatched.length+r.problems.length})`)}</div>`
+  +'<input id="find" type="search" placeholder="Search item or name" aria-label="Search entries">'
+  +`<div class="view" id="v-bs">${bs}</div><div class="view" id="v-pl">${pl}</div><div class="view" id="v-todo">${todo||"<p>Nothing needs attention.</p>"}</div>`;
+ document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>pick(b.dataset.v));
+ $("find").oninput=e=>{const q=e.target.value.toLowerCase();
+  document.querySelectorAll("tr.entry").forEach(t=>t.hidden=!t.textContent.toLowerCase().includes(q));
+  document.querySelectorAll("tr.total").forEach(t=>t.hidden=!!q)};
+ pick(view);
  $("xl").onclick=()=>excel(r);$("pdf").onclick=()=>pdf(r);
  $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=fileName(r)+".json";a.click()};
 }

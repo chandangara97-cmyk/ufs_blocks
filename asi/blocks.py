@@ -32,15 +32,15 @@ def build_totals(V):
     V["D_16"] = V["D_11"]-V["D_15"]
     V["E_6"]  = z("E_4")+z("E_5")
     V["E_10"] = V["E_6"]+z("E_7")+z("E_8")+z("E_9")
-    V["E_15"] = (z("E_10")+z("E_11")+z("E_12")+z("E_13")
-                 + sum(z(f"F_{k}") for k in ["1","2i","2ii","3","4","5","6","7","8","9","10"])
-                 + z("H_23")+z("I_7"))
     V["G_5"] = z("G_11")-z("F_11")
     V["G_7"] = z("D_5_close")-z("D_5_open")
     V["H_12"] = sum(z(f"H_{n}") for n in range(1, 12))
     V["H_22"] = sum(z(f"H_{n}") for n in range(13, 22))
     V["H_23"] = V["H_12"]+V["H_22"]
     V["I_7"]  = sum(z(f"I_{n}") for n in range(1, 7))
+    V["E_15"] = (z("E_10")+z("E_11")+z("E_12")+z("E_13")
+                 + sum(z(f"F_{k}") for k in ["1","2i","2ii","3","4","5","6","7","8","9","10"])
+                 + z("H_23")+z("I_7"))
     V["J_12_G"] = sum(z(f"J_{n}_G") for n in range(1, 12))
     V["J_12_H"] = sum(z(f"J_{n}_H") for n in range(1, 12))
     V["J_12_I"] = sum(z(f"J_{n}_I") for n in range(1, 12))

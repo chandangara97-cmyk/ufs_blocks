@@ -16,6 +16,22 @@ def _cells_from_html(html):
         out.append([re.sub(r'<[^>]+>', '', c).strip() for c in cs])
     return out
 
+# statement faces (balance sheet, P&L) carry the totals; schedules and notes break them up
+_FACE = re.compile(r"\bbalance sheet as (?:at|on)\b|^\s*statement of profit (?:and|&) loss", re.I)
+_NOTFACE = re.compile(r"^\s*(?:sch(?:edules?|\.)\s*\d|schedules annexed|notes? (?:to|on)\b|cash flow statement)", re.I)
+
+def _blocks(page):
+    """(table number or None, rows, text) for each block, in reading order."""
+    for n, b in enumerate(page if isinstance(page, list) else [page]):
+        if isinstance(b, dict) and b.get("table_body"):
+            yield n, _cells_from_html(b["table_body"]), ""
+        elif isinstance(b, dict) and b.get("cells"):
+            yield None, [b["cells"]], ""
+        elif isinstance(b, dict):
+            yield None, [], str(b.get("text") or "")
+        elif isinstance(b, list):
+            yield None, [b], ""
+
 def _to_rows(page):
     page = page if isinstance(page, list) else [page]
     for b in page:
@@ -29,9 +45,12 @@ def _split_row(cells):
     """Return [name, value cells...]. The name is the first cell holding real words,
     so serial numbers and blank first columns are skipped."""
     cells = [unicodedata.normalize("NFKC", str(c)).strip() for c in cells]
+    # an empty current-year cell before last year's figure means nil
+    if len(cells) >= 3 and cells[-2] == "" and _NUM.match(cells[-1]):
+        cells[-2] = "-"
     if len(cells) == 1:     # text line: peel trailing amounts off the end
         parts, tail = cells[0].split(), []
-        while parts and (_NUM.match(parts[-1]) or parts[-1] in ("-", "\u2013")):
+        while parts and (_NUM.match(parts[-1]) or parts[-1] in ("-", "\u2013", "\u2014")):
             tail.insert(0, parts.pop())
         cells = [" ".join(parts)] + tail
     for i, c in enumerate(cells):
@@ -44,9 +63,11 @@ def _split_row(cells):
 def _amounts(cells):
     """(current year, previous year). Indian statements print current year first."""
     found = [str(c).strip().replace(" ", "") for c in (cells or [])[1:]]
-    found = ["0" if x in ("-", "\u2013") else x for x in found]
-    found = [s for s in found if _NUM.match(s)]
-    if len(found) > 1 and re.fullmatch(r"\d{1,2}", found[0]):   # note number
+    dash = ("-", "\u2013", "\u2014")
+    found = [x for x in found if x in dash or _NUM.match(x)]
+    note = len(found) > 1 and bool(re.fullmatch(r"\d{1,2}", found[0]))   # a dash is nil, not a note number
+    found = ["0" if x in dash else x for x in found]
+    if note:
         found = found[1:]
     vals = [-float(s[1:-1].replace(",", "")) if s.startswith("(")
             else float(s.replace(",", "")) for s in found[-2:]]
@@ -74,22 +95,34 @@ _JUNK = re.compile(r"^page\b|membership no|\bm\.\s?no\b|\bdin no|for the year en
 # real lines with no ASI item: totals whose detail is in the notes, tax, equity, non-operating
 _NOT_ASI = re.compile(r"^(?:add:?\s*|less:?\s*)?(?:profit (?:before|after) tax|profit for the year|current tax|"
                       r"deferred tax|earlier year tax|earning|net profit|share capital|reserves and surplus|"
-                      r"other expenses$|expenses$|employee benefits? expenses?$|cost of materials? consumed$|"
-                      r"net cost of material|inventories$|charity|corporate social|fine (?:&|and) penalty|"
+                      r"other expenses$|expenses$|employee benefits? expenses?$|"
+                      r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|"
                       r"preliminary exp|amount written off|weighted average|timing difference|opening balance of deferred)", re.I)
 
 def extract(pages):
     pl_rows, bs, notes, raw = [], {}, {}, []
-    skipped, cash_flow = 0, False
-    for pg in pages or []:
+    skipped, cash_flow, face, meta = 0, False, False, {}
+    texts = []
+    for pn, pg in enumerate(pages or []):
         bl = pg if isinstance(pg, list) else [pg]
         ptxt = " ".join(str(b.get("text") or " ".join(map(str, b.get("cells") or [])))
                         for b in bl if isinstance(b, dict)).lower()
         is_pl = "profit" in ptxt or "statement of profit" in ptxt
         is_bs = "balance sheet" in ptxt
-        for row in _to_rows(pg):
+        rows = []
+        for table, block_rows, text_ in _blocks(pg):
+            if text_: texts.append(text_)
+            for line in text_.split("\n"):
+                if _NOTFACE.search(line): face = False
+                elif _FACE.search(line): face = True
+            rows += [((len(raw), table) if table is not None else None, table, r) for r in block_rows]
+        for _, table, row in rows:
             cells = [str(c).strip() for c in row]
             raw.extend(cells)
+            joined = " ".join(c for c in cells if c)
+            if _NOTFACE.search(joined): face = False
+            elif _FACE.search(joined): face = True
+            tag = {"face": face, "table": (pn, table)}
             code = _code_in(cells)
             cells = _split_row(cells) if cells else None
             if not cells: continue
@@ -104,13 +137,14 @@ def extract(pages):
                 notes[code] = amt
             elif amt is not None and not is_bs and (is_pl or any(w in low for w in PL_WORDS)):
                 pl_rows.append({"particulars": label, "amount": amt,
-                                "prev": prev, "key": None, "destination": None})
+                                "prev": prev, "key": None, "destination": None, **tag})
             elif amt is not None and (is_bs or any(w in low for w in BS_WORDS)):
-                bs[label] = (amt, prev)
+                if face or not meta.get(label, {}).get("face"):
+                    bs[label], meta[label] = (amt, prev), tag
             elif amt is not None:      # no keyword: still show it for matching
                 pl_rows.append({"particulars": label, "amount": amt,
-                                "prev": prev, "key": None, "destination": None})
-    text = " ".join(raw).lower()
+                                "prev": prev, "key": None, "destination": None, **tag})
+    text = " ".join(raw + texts).lower()
     unit = next((f for p, f in ((r"in (?:lakh|lac)s?\b", 100000), (r"in crores?\b", 10000000),
                  (r"in thousands?\b", 1000)) if re.search(p, text)), 1)
     if unit != 1:
@@ -118,4 +152,4 @@ def extract(pages):
         for r in pl_rows:
             r["amount"], r["prev"] = up(r["amount"]), up(r["prev"])
         bs = {k: (up(a), up(b)) for k, (a, b) in bs.items()}
-    return {"unit_factor": unit, "pl_rows": pl_rows, "bs": bs, "notes": notes, "raw_cells": raw, "skipped": skipped}
+    return {"unit_factor": unit, "pl_rows": pl_rows, "bs": bs, "meta": meta, "notes": notes, "raw_cells": raw, "skipped": skipped}
