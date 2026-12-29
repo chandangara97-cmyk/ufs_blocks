@@ -2,10 +2,41 @@
 scan_bridge.py — bridge to the EXISTING, WORKING mineru_scan.py.
 Does NOT modify, wrap, reimplement or re-parse mineru_scan.
 """
+import os
+import tempfile
 import mineru_scan   # untouched
 
+PROGRESS = {"done": 0, "total": 0}   # read by server.py
+
+
 def pages(path):
-    return mineru_scan.scan(path)
+    """Scan a PDF one page at a time, so progress can be shown."""
+    if not str(path).lower().endswith(".pdf"):
+        PROGRESS.update(done=0, total=1)
+        out = mineru_scan.scan(path)
+        PROGRESS.update(done=len(out), total=len(out))
+        return out
+    import pypdfium2
+    pdf = pypdfium2.PdfDocument(str(path))
+    total, out = len(pdf), []
+    PROGRESS.update(done=0, total=total)
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            for i in range(total):
+                one = pypdfium2.PdfDocument.new()
+                one.import_pages(pdf, [i])
+                name = os.path.join(folder, f"page{i + 1}.pdf")
+                one.save(name)
+                one.close()
+                try:
+                    found = mineru_scan.scan(name)
+                except Exception as e:
+                    raise RuntimeError(f"Page {i + 1} of {total}: {e}") from e
+                out.append([block for page in found for block in page])
+                PROGRESS["done"] = i + 1
+    finally:
+        pdf.close()
+    return out
 
 def as_text(pages_):
     out = []

@@ -1,6 +1,10 @@
 """Upload a scan, read it with the scanner, show the result. No typed-in figures."""
 import json, os, re, threading, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import scan_bridge
+
+# "standard" loads a vision model that needs more memory than a small Codespace has
+os.environ.setdefault("MINERU_TIER", "basic")
 
 PORT, LAST = 8766, "data/results/last.json"
 UNITS = "data/results/units"
@@ -52,7 +56,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/status":
             if job["state"] == "idle" and os.path.exists(LAST):
                 with open(LAST) as f: return self.send({"state": "done", "result": json.load(f)})
-            return self.send(job)
+            return self.send(dict(job, progress=scan_bridge.PROGRESS))
         if p == "/units":
             names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
             return self.send(names)
@@ -78,6 +82,7 @@ class H(BaseHTTPRequestHandler):
             if job["state"] == "running":
                 return self.send({"error": "A scan is already running."}, code=409)
             job.clear(); job.update(state="running", file=name)
+            scan_bridge.PROGRESS.update(done=0, total=0)
         os.makedirs("data/samples", exist_ok=True)
         path = "data/samples/upload" + ext
         with open(path, "wb") as f: f.write(self.rfile.read(size))
