@@ -68,8 +68,19 @@ def _code_in(cells):
             return f"{m.group(1)}_{m.group(2)}" + (f"_{m.group(3)}" if m.group(3) else "")
     return None
 
+# page furniture, headings, signatures, ageing / related-party lines
+_JUNK = re.compile(r"^page\b|membership no|\bm\.\s?no\b|\bdin no|for the year ended|\bas at 3|^notes to|"
+                   r"^balance sheet|^statement of profit|^cash flow|undisputed|^ageing|\((?:kmp|relative)\)", re.I)
+# real lines with no ASI item: totals whose detail is in the notes, tax, equity, non-operating
+_NOT_ASI = re.compile(r"^(?:add:?\s*|less:?\s*)?(?:profit (?:before|after) tax|profit for the year|current tax|"
+                      r"deferred tax|earlier year tax|earning|net profit|share capital|reserves and surplus|"
+                      r"other expenses$|expenses$|employee benefits? expenses?$|cost of materials? consumed$|"
+                      r"net cost of material|inventories$|charity|corporate social|fine (?:&|and) penalty|"
+                      r"preliminary exp|amount written off|weighted average|timing difference|opening balance of deferred)", re.I)
+
 def extract(pages):
     pl_rows, bs, notes, raw = [], {}, {}, []
+    skipped, cash_flow = 0, False
     for pg in pages or []:
         bl = pg if isinstance(pg, list) else [pg]
         ptxt = " ".join(str(b.get("text") or " ".join(map(str, b.get("cells") or [])))
@@ -83,6 +94,11 @@ def extract(pages):
             cells = _split_row(cells) if cells else None
             if not cells: continue
             label, low = cells[0], cells[0].lower()
+            # cash flow rows repeat or restate other statements: never add them
+            if "cash flow statement" in low: cash_flow = True
+            elif re.match(r"notes to|balance sheet|statement of profit", low): cash_flow = False
+            if cash_flow or _JUNK.search(label) or _NOT_ASI.search(label):
+                skipped += 1; continue
             amt, prev = _amounts(cells)
             if code and amt is not None:
                 notes[code] = amt
@@ -102,4 +118,4 @@ def extract(pages):
         for r in pl_rows:
             r["amount"], r["prev"] = up(r["amount"]), up(r["prev"])
         bs = {k: (up(a), up(b)) for k, (a, b) in bs.items()}
-    return {"unit_factor": unit, "pl_rows": pl_rows, "bs": bs, "notes": notes, "raw_cells": raw}
+    return {"unit_factor": unit, "pl_rows": pl_rows, "bs": bs, "notes": notes, "raw_cells": raw, "skipped": skipped}

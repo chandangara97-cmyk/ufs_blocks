@@ -13,6 +13,13 @@ pip install -r requirements.txt
 python server.py              # http://127.0.0.1:8766
 python -m unittest -v tests/test_all.py
 
+## Base instructions (Firebase)
+Synonyms, exclusion rules, item placement and instructions are read from the Realtime Database
+(`asi_2025_26`) on each scan. If it cannot be read, `data/base.json` is used and the page says so.
+
+    export FIREBASE_URL=https://<your-db-url>   # copy from Firebase console > Realtime Database
+    export FIREBASE_AUTH=<token>                # only if reads are not public
+
 ## Routes
 GET /api/scan/<unit>          full pipeline on data/samples/<unit>.pdf
 GET /api/refine/<unit>        refine only → refined PDF + map

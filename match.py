@@ -8,9 +8,11 @@ def _key(s):
     return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
                     for w in norm(s).split())
 
-def make_matcher(blockchecks, synonyms_path=None):
+def make_matcher(blockchecks, synonyms_path=None, extra=None):
     av = build_av(blockchecks)
     syn = json.load(open(synonyms_path)) if synonyms_path else {}
+    for code, labels in (extra or {}).items():
+        if not code.startswith("_"): syn[code] = syn.get(code, []) + list(labels)
     def match(label):
         n = norm(label)
         for code, labels in syn.items():

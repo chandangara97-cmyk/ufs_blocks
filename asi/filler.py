@@ -35,7 +35,7 @@ def fill(unit, V, entries, annexure_vi, pl_rows, bs, notes=None,
         code, amt = r.get("destination"), big(r.get("amount"))
         if not code or amt is None:
             gap(r["particulars"], "no item matched - map manually"); continue
-        if code.startswith("C_"):
+        if code.startswith("C_") and code != "C_13_dep":
             gap(r["particulars"], f"{code}: fixed asset columns need the asset schedule"); continue
         targets = {code: amt}
         if code.startswith("D_"):

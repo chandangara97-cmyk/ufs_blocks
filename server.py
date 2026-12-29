@@ -18,6 +18,7 @@ lock = threading.Lock()
 def work(path, name, unit):
     try:
         from pipeline import run, ENTRIES
+        import base
         try:
             r, note = run(path), ""
         except (ImportError, ValueError, OSError) as e:   # clean-up failed: scan the original
@@ -28,7 +29,13 @@ def work(path, name, unit):
                  for c, v in filled.items() if not c.endswith(("_open", "_close"))]
         for i in items:
             i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
+        for i in items:
+            name, i["guide"] = base.guide(r["base"], i["code"])
+            i["name"] = i["name"] or name
+        note = f"{note} Instructions: {r['source']}.".strip()
         unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
+        n = r["extracted"].get("skipped", 0)
+        if n: note = f"{note} {n} heading, total, cash flow and non-ASI rows skipped.".strip()
         job.update(state="done", result={
             "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
             "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],

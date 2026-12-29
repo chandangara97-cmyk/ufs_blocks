@@ -27,7 +27,8 @@ function show(r){
  say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const blocks={};r.items.forEach(i=>(blocks[i.code[0]]??=[]).push(i));
  let h=Object.keys(blocks).sort().map(b=>`<h2>Block ${b}</h2>`+table(["Item","Name","Value","Previous year","Read from"],
-   blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source)))).join("");
+   blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source).replace(/^<tr><td>[^<]*<\/td><td>[^<]*/,m=>m+
+     (i.guide?`<details><summary>Instruction</summary>${esc(i.guide).replace(/\n/g,"<br>")}</details>`:""))))).join("");
  if(!r.items.length)h="<p>No schedule items were matched. Check the rows below, or try a clearer scan.</p>";
  if(r.unmatched.length)h+="<h2>Rows to map by hand</h2>"+table(["Row in scan","Reason"],r.unmatched.map(g=>tr(g.item,g.why)));
  if(r.problems.length)h+="<h2>Checks to review</h2>"+table(["Item","Problem"],r.problems.map(g=>tr(g.item,g.why)));

@@ -96,7 +96,9 @@
   "creditors for material",
   "msme",
   "total outstanding dues of creditors other than micro enterprises and small enterprises",
-  "total outstanding dues of micro enterprises and small enterprises"
+  "total outstanding dues of micro enterprises and small enterprises",
+  "total outstanding dues of creditors other than MSME",
+  "total outstanding dues of MSME"
  ],
  "D_13": [
   "cc limit",
@@ -155,7 +157,8 @@
   "staff bonus",
   "bonus to workers",
   "ex gratia",
-  "diwali bonus"
+  "diwali bonus",
+  "bonus & leave encashment"
  ],
  "E_12": [
   "employer contribution to pf",
@@ -164,7 +167,9 @@
   "esic expenses",
   "gratuity expenses",
   "employer pf share",
-  "labour welfare fund"
+  "labour welfare fund",
+  "gratuity",
+  "ESI, Provident Fund & Others"
  ],
  "E_13": [
   "staff refreshment",
@@ -276,7 +281,12 @@
   "guest house expenses",
   "festival expenses",
   "fire safety expenses",
-  "environment protection expenses"
+  "environment protection expenses",
+  "bank & processing charges",
+  "commission - purchase",
+  "advertisement",
+  "legal, professional & consultancy charges",
+  "fees & taxes"
  ],
  "F_5": [
   "insurance premium",
@@ -369,14 +379,21 @@
   "interest subsidy",
   "power subsidy",
   "Duty drawback",
-  "Customs duty drawback"
+  "Customs duty drawback",
+  "subsidy on GST"
  ],
  "F_15": [
   "Freight export",
-  "Shipping clearance charges"
+  "Shipping clearance charges",
+  "shipping, clearing & forwarding"
  ],
  "H_21": [
   "consumable store",
   "consumable stores"
+ ],
+ "C_13_dep": [
+  "depreciation",
+  "depreciation and amortisation expense",
+  "depreciation and amortization expense"
  ]
 }
