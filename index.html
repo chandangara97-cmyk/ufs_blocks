@@ -11,10 +11,10 @@ h2{font-size:17px;margin:24px 0 6px;border-bottom:2px solid var(--ink)}
 .scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--paper)}
 th,td{border:1px solid var(--rule);padding:5px 8px;text-align:left;vertical-align:top}
 .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#msg{font-weight:600}.bad{color:var(--red)}
+#msg{font-weight:600}#unit,#saved,#dl{font:inherit;padding:8px;border-radius:4px;border:1px solid var(--rule)}.bad{color:var(--red)}
 </style></head><body>
 <header><h1>ASI schedule from scan</h1>
-<label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
+<input id="unit" placeholder="Unit name" aria-label="Unit name"><select id="saved" aria-label="Saved units"></select><label class="btn">Upload scan<input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff"></label></header>
 <main><p id="msg" role="status">Upload a balance sheet and P&amp;L scan to begin.</p><div id="out"></div></main>
 <script>
 const $=id=>document.getElementById(id);
@@ -24,7 +24,7 @@ const table=(head,rows)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${h}
 const tr=(...c)=>`<tr>${c.map(x=>typeof x==="number"?`<td class="n">${num(x)}</td>`:`<td>${esc(x)}</td>`).join("")}</tr>`;
 const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":""};
 function show(r){
- say(`${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
+ say(`${r.unit?r.unit+" · ":""}${r.file}: ${r.pages} pages read, ${r.items.length} items filled. ${r.note}`);
  const blocks={};r.items.forEach(i=>(blocks[i.code[0]]??=[]).push(i));
  let h=Object.keys(blocks).sort().map(b=>`<h2>Block ${b}</h2>`+table(["Item","Name","Value","Previous year","Read from"],
    blocks[b].map(i=>tr(i.code,i.name,i.value,i.previous,i.source)))).join("");
@@ -34,21 +34,33 @@ function show(r){
  const pairs=o=>Object.entries(o).map(([k,v])=>tr(k.replace(/_/g," "),v??""));
  h+="<h2>Derived profit and loss</h2><p>Items the scan did not fill count as zero, so verify before use.</p>"+table(["Line","Amount"],pairs(r.pl));
  h+="<h2>Scrutiny (Block R)</h2>"+table(["Item","Value"],pairs(r.scrutiny));
- $("out").innerHTML=h;
+ $("out").innerHTML=(r.unit?`<h2>${esc(r.unit)}</h2><button id="dl">Download result</button>`:"")+h;
+ if(r.unit)$("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(r,null,1)],{type:"application/json"}));a.download=r.unit+".json";a.click()};
 }
+async function units(){
+ try{const list=await (await fetch("/units")).json();
+  $("saved").innerHTML='<option value="">Saved units ('+list.length+')</option>'+list.map(n=>`<option>${esc(n)}</option>`).join("");
+ }catch(e){}
+}
+$("saved").onchange=async()=>{const n=$("saved").value;if(!n)return;
+ const res=await fetch("/unit?name="+encodeURIComponent(n));if(!res.ok)return say("Could not open "+n,true);
+ $("unit").value=n;show(await res.json());
+};
 async function poll(){
  try{const s=await (await fetch("/status")).json();
   if(s.state==="running"){say(`Scanning ${s.file}. The first scan can take several minutes.`);setTimeout(poll,3000)}
   else if(s.state==="error")say("Scan failed: "+s.error,true);
-  else if(s.state==="done")show(s.result);
+  else if(s.state==="done"){show(s.result);units()}
  }catch(e){say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
 $("file").onchange=async e=>{
- const f=e.target.files[0];if(!f)return;$("out").innerHTML="";say("Uploading "+f.name);
- try{const res=await fetch("/scan?name="+encodeURIComponent(f.name),{method:"POST",body:f});
+ const f=e.target.files[0];if(!f)return;const unit=$("unit").value.trim();
+ if(!unit){e.target.value="";return say("Enter the unit name first, then choose the file.",true)}
+ if([...$("saved").options].some(o=>o.text===unit)&&!confirm("Replace the saved result for "+unit+"?")){e.target.value="";return}$("out").innerHTML="";say("Uploading "+f.name);
+ try{const res=await fetch("/scan?name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
   if(!res.ok)return say((await res.json()).error,true);poll();
  }catch(err){say("Upload failed. Check that the server is running.",true)}
  e.target.value="";
 };
-poll();
+units();poll();
 </script></body></html>

@@ -1,12 +1,17 @@
 """Upload a scan, read it with the scanner, show the result. No typed-in figures."""
-import json, os, threading, traceback
+import json, os, re, threading, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, LAST = 8766, "data/results/last.json"
+UNITS = "data/results/units"
+
+def safe(unit):
+    """A unit name usable as a file name; no folders can be reached through it."""
+    return re.sub(r"[^\w .&()-]", "_", unit).strip(" .")[:80]
 job = {"state": "idle"}
 lock = threading.Lock()
 
-def work(path, name):
+def work(path, name, unit):
     try:
         from pipeline import run, ENTRIES
         try:
@@ -21,10 +26,11 @@ def work(path, name):
             i["previous"] = V.get(i["code"] + "_open") if i["code"].startswith("D_") else None
         unmatched = [g for g in gaps if "no item matched" in g["why"] or "asset schedule" in g["why"]]
         job.update(state="done", result={
-            "file": name, "pages": r["pages"], "note": note, "items": items,
+            "unit": unit, "file": name, "pages": r["pages"], "note": note, "items": items,
             "unmatched": unmatched, "problems": r["fill"]["errors"] + r["fill"]["warnings"],
             "scrutiny": r["scrutiny"], "pl": r["derived"]})
-        os.makedirs("data/results", exist_ok=True)
+        os.makedirs(UNITS, exist_ok=True)
+        with open(os.path.join(UNITS, unit + ".json"), "w") as f: json.dump(job["result"], f, default=str)
         with open(LAST, "w") as f: json.dump(job["result"], f, default=str)
     except Exception as e:
         traceback.print_exc()
@@ -47,6 +53,15 @@ class H(BaseHTTPRequestHandler):
             if job["state"] == "idle" and os.path.exists(LAST):
                 with open(LAST) as f: return self.send({"state": "done", "result": json.load(f)})
             return self.send(job)
+        if p == "/units":
+            names = sorted(n[:-5] for n in os.listdir(UNITS) if n.endswith(".json")) if os.path.isdir(UNITS) else []
+            return self.send(names)
+        if p == "/unit":
+            from urllib.parse import urlparse, parse_qs
+            unit = safe(parse_qs(urlparse(self.path).query).get("name", [""])[0])
+            file = os.path.join(UNITS, unit + ".json")
+            if unit and os.path.isfile(file):
+                with open(file, "rb") as f: return self.send(f.read())
         self.send({"error": "not found"}, code=404)
 
     def do_POST(self):
@@ -54,6 +69,8 @@ class H(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length", 0))
         from urllib.parse import urlparse, parse_qs
         name = os.path.basename(parse_qs(urlparse(self.path).query).get("name", ["scan.pdf"])[0])
+        unit = safe(parse_qs(urlparse(self.path).query).get("unit", [""])[0])
+        if not unit: return self.send({"error": "Enter the unit name first."}, code=400)
         ext = os.path.splitext(name)[1].lower()
         if ext not in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff") or not 0 < size <= 50_000_000:
             return self.send({"error": "Choose a PDF or image under 50 MB."}, code=400)
@@ -64,7 +81,7 @@ class H(BaseHTTPRequestHandler):
         os.makedirs("data/samples", exist_ok=True)
         path = "data/samples/upload" + ext
         with open(path, "wb") as f: f.write(self.rfile.read(size))
-        threading.Thread(target=work, args=(path, name), daemon=True).start()
+        threading.Thread(target=work, args=(path, name, unit), daemon=True).start()
         self.send(job)
 
 if __name__ == "__main__":
