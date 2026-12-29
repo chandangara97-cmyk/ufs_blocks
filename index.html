@@ -85,7 +85,7 @@ function ledger(items,groups,prevYear){
   return `<section><h2>${title}</h2>`+table(head,body)+"</section>";
  }).join("");
 }
-let view="bs",fresh=false;   // fresh: an accounts scan was started from this page
+let view="bs";
 function popup(r){
  $("poptitle").textContent=`${r.unit||r.file}: ${r.items.length} figures picked`;
  const warn=r.problems.filter(p=>p.item==="P&L").map(p=>`<p class="bad">${esc(p.why)}</p>`).join("");
@@ -182,7 +182,7 @@ async function poll(){
     say(g.done<g.total?`${s.file}: ${g.done} of ${g.total} pages done · page ${g.done+1} in progress · ${g.total-g.done-1} remaining`:`${s.file}: all ${g.total} pages scanned, filling the items…`)}
    setTimeout(poll,2000)}
   else if(s.state==="error")say("Scan failed: "+s.error,true);
-  else if(s.state==="done"){show(s.result);units();if(fresh){fresh=false;popup(s.result)}}
+  else if(s.state==="done"){show(s.result);units()}
  }catch(e){$("bar").hidden=true;say("Cannot reach the server. Check the terminal, then refresh.",true)}
 }
 const upload=kind=>async e=>{
@@ -190,7 +190,7 @@ const upload=kind=>async e=>{
  if(!unit){e.target.value="";return say("Enter the unit name first, then choose the file.",true)}
  if([...$("saved").options].some(o=>o.text===unit)&&!confirm(kind?"Update HR data for "+unit+"? Accounts figures stay.":"Update the saved result for "+unit+"? Matching entries stay; changed and new ones are loaded.")){e.target.value="";return}$("out").innerHTML="";say("Uploading "+f.name);
  try{const res=await fetch("/scan?kind="+kind+"&name="+encodeURIComponent(f.name)+"&unit="+encodeURIComponent(unit),{method:"POST",body:f});
-  if(!res.ok)return say((await res.json()).error,true);fresh=kind!=="hr";poll();
+  if(!res.ok){e.target.value="";return say((await res.json()).error,true)}poll();
  }catch(err){say("Upload failed. Check that the server is running.",true)}
  e.target.value="";
 };
