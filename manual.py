@@ -1,6 +1,5 @@
 """Hand mapping of rows the scan could not place. Saved per unit and kept across rescans."""
 import json, re
-from functools import lru_cache
 from asi.blocks import build_totals
 from asi.derive_pl import derive_pl
 from asi.scrutiny import scrutiny
@@ -16,11 +15,9 @@ _MEMO = re.compile(r"^(?:add|less)\b|opening|closing|balance$|as at|for the year
 def relevant(label):
     return bool(_FIN.search(label)) and not _MEMO.search(label)
 
-@lru_cache(maxsize=1)
 def _entries():
     with open("data/entries.json", encoding="utf-8") as f: return json.load(f)
 
-@lru_cache(maxsize=1)
 def codes():
     """Items that can be chosen: {code: name}. Totals are calculated, so they are not offered."""
     cols = {"G": "gross sale value (col 7)", "H": "distributive expense (col 8)", "I": "distributive expense (col 9)",
@@ -59,6 +56,8 @@ def strip(result):
         if i.get("manual_only"): continue
         if "scan_value" in i:
             i = dict(i, value=i["scan_value"]); i.pop("scan_value")
+        if "lines" in i:
+            i = dict(i, lines=[x for x in i["lines"] if not x.get("hand")])
         items.append(i)
     return dict(result, items=items)
 
@@ -78,6 +77,7 @@ def apply(result):
             result["items"].append(i)
         if not i.get("manual_only"): i.setdefault("scan_value", i["value"])
         i["value"] += m["value"]
+        i["lines"] = i.get("lines", []) + [{"name": row, "amount": m["value"], "from": "mapped by hand", "why": "Chosen by hand", "hand": True}]
         i["source"] = ", ".join(x for x in (i["source"], f"{row} (by hand)") if x)
     return _recalc(result)
 

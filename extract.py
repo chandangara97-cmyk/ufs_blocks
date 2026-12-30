@@ -41,6 +41,13 @@ def _to_rows(page):
         elif isinstance(b, list):
             yield b
 
+# amounts the scanner left inside the name cell (comma grouped, so years and note numbers stay)
+_TAIL = re.compile(r"\s+(\(?-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\)?)$")
+# "(ij", "(iīi)": roman numbering as the scanner misreads it
+_ROMAN = re.compile(r"^\s*\(\s*[ivxījl]{1,4}\)?\s+", re.I)
+# a heading, not a sentence that merely mentions the cash flow statement
+CASH_FLOW = re.compile(r"^\s*(?:statement of cash flows?\b|cash flow statement)|\bcash flows? from operating", re.I)
+
 def _split_row(cells):
     """Return [name, value cells...]. The name is the first cell holding real words,
     so serial numbers and blank first columns are skipped."""
@@ -54,20 +61,29 @@ def _split_row(cells):
             tail.insert(0, parts.pop())
         cells = [" ".join(parts)] + tail
     for i, c in enumerate(cells):
-        name = re.sub(r'^\s*(?:(?:\([a-z0-9]{1,4}\)|[a-z0-9]{1,4}[).])\s*)+', '', c, flags=re.I)
+        c = _ROMAN.sub("", c)
+        c = re.sub(r"^\s*(?:to|by)\s+(?=\S)", "", c, flags=re.I)
+        name = re.sub(r'^\s*(?:(?:\([a-z0-9]{1,4}\)|(?:[a-z]|[ivx]{1,4}|\d{1,3})[).])\s*)+', '', c, flags=re.I)
         name = re.sub(r'^\s*(?:[IVX]{1,5}|\d{1,2})\.?\s+', '', name).strip(" :-")
         if re.search(r'[^\W\d_]{3}', name) and not re.fullmatch(r'[IVXivx]+', name):
-            return [name] + cells[i+1:]
+            tail = []
+            while (m := _TAIL.search(name)):
+                tail.insert(0, m.group(1)); name = name[:m.start()].strip(" :-")
+            return [name] + tail + cells[i+1:]
     return None
+
+_GLUED = re.compile(r"^\d{1,2}\s+(\(?-?\d{1,3}(?:,\d{2,3})+(?:\.\d+)?\)?)$")
 
 def _amounts(cells):
     """(current year, previous year). Indian statements print current year first."""
-    found = [str(c).strip().replace(" ", "") for c in (cells or [])[1:]]
+    # "18 8,03,891.66": note number and amount read into one cell; keep the amount
+    found = [_GLUED.sub(r"\1", str(c).strip()).replace(" ", "") for c in (cells or [])[1:]]
     dash = ("-", "\u2013", "\u2014")
     found = [x for x in found if x in dash or _NUM.match(x)]
     note = len(found) > 1 and bool(re.fullmatch(r"\d{1,2}", found[0]))   # a dash is nil, not a note number
     found = ["0" if x in dash else x for x in found]
-    if note:
+    # a lone 1-2 digit figure is the note number of a row whose amounts were not read
+    if note or (len(found) == 1 and re.fullmatch(r"[1-9]\d?", found[0])):
         found = found[1:]
     vals = [-float(s[1:-1].replace(",", "")) if s.startswith("(")
             else float(s.replace(",", "")) for s in found[-2:]]
@@ -96,14 +112,14 @@ _JUNK = re.compile(r"^page\b|membership no|\bm\.\s?no\b|\bdin no|for the year en
 _NOT_ASI = re.compile(r"^(?:add:?\s*|less:?\s*)?(?:profit (?:before|after) tax|profit for the year|current tax|"
                       r"deferred tax|earlier year tax|earning|net profit|share capital|reserves and surplus|"
                       r"other expenses$|expenses$|employee benefits? expenses?$|"
-                      r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|"
+                      r"inventories$|other income$|charity|corporate social|fine (?:&|and) penalty|fine on late|bad debts?|"
                       r"preliminary exp|amount written off|weighted average|timing difference|opening balance of deferred)", re.I)
 
-def extract(pages):
+def extract(pages, factor=None):
     pl_rows, bs, notes, raw = [], {}, {}, []
     skipped, cash_flow, face, meta = 0, False, False, {}
     texts = []
-    capital = False
+    capital, schedule, group = False, "", ""
     for pn, pg in enumerate(pages or []):
         bl = pg if isinstance(pg, list) else [pg]
         ptxt = " ".join(str(b.get("text") or " ".join(map(str, b.get("cells") or [])))
@@ -118,24 +134,29 @@ def extract(pages):
                 elif _FACE.search(line): face = True
             rows += [((len(raw), table) if table is not None else None, table, r) for r in block_rows]
         for _, table, row in rows:
-            cells = [str(c).strip() for c in row]
+            cells = [str(c).strip().replace("\u2013", "-").replace("\u2014", "-") for c in row]
             raw.extend(cells)
             joined = " ".join(c for c in cells if c)
             if _NOTFACE.search(joined): face = False
             elif _FACE.search(joined): face = True
-            tag = {"face": face, "seq": len(raw)}   # reading order
+            tag = {"face": face, "seq": len(raw), "page": pn + 1}   # reading order
             # partners' salary and interest are shown again on the P&L: skip the capital schedule
             if re.match(r"\s*sch\w*[\s.:\-]*\d", joined, re.I):
                 capital = bool(re.search(r"partner.{0,3}s?.{0,3}capital", joined, re.I))
             elif re.search(r"balance sheet|profit and loss", joined, re.I): capital = False
             if capital: skipped += 1; continue
+            if re.match(r"\s*sch(?:edule)?[\s.:\-]*\d", joined, re.I): schedule, group = joined.lower(), ""
+            elif re.match(r"(balance sheet|(statement of )?profit (and|&) loss|for\s*:|notes to)", joined, re.I): schedule, group = "", ""
+            elif schedule and joined and not re.search(r"\d", joined): group = joined.lower()
+            if schedule: tag["face"] = False
+            tag.update(schedule=schedule, group=group)
             code = _code_in(cells)
             cells = _split_row(cells) if cells else None
             if not cells: continue
             cells[0] = re.sub(r"^less\s*:\s*(?=depreciation)", "", cells[0], flags=re.I)
             label, low = cells[0], cells[0].lower()
             # cash flow rows repeat or restate other statements: never add them
-            if "cash flow statement" in low: cash_flow = True
+            if CASH_FLOW.search(joined): cash_flow = True
             elif re.match(r"notes to|balance sheet|statement of profit", low): cash_flow = False
             if cash_flow or _JUNK.search(label) or _NOT_ASI.search(label):
                 skipped += 1; continue
@@ -152,8 +173,8 @@ def extract(pages):
                 pl_rows.append({"particulars": label, "amount": amt,
                                 "prev": prev, "key": None, "destination": None, **tag})
     text = " ".join(raw + texts).lower()
-    unit = next((f for p, f in ((r"in (?:lakh|lac)s?\b", 100000), (r"in crores?\b", 10000000),
-                 (r"in thousands?\b", 1000)) if re.search(p, text)), 1)
+    unit = factor or next((f for p, f in ((r"in (?:lakh|lac)s?\b|(?:rs\.?|inr|\u20b9|amounts?|figures)\s*(?:in\s*)?(?:lakh|lac)s?\b", 100000), (r"in crores?\b|(?:rs\.?|inr|\u20b9|amounts?|figures)\s*(?:in\s*)?crores?\b", 10000000),
+                 (r"in thousands?\b|(?:rs\.?|inr|\u20b9)\s*(?:in\s*)?['\u2018\u2019`\"]\s*000\b", 1000)) if re.search(p, text)), 1)
     if unit != 1:
         up = lambda x: None if x is None else round(x * unit, 2)
         for r in pl_rows:
